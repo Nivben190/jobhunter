@@ -91,5 +91,6 @@ export function extractionPrompt(e: EmailForExtraction): string {
 }
 
 export function extractFromEmail(e: EmailForExtraction): Promise<Extraction> {
-  return aiJson({ system: SYSTEM, prompt: extractionPrompt(e), schema: SCHEMA }, (v) => Extraction.parse(v));
+  // Flash-Lite: accurate enough for extraction and has the higher free-tier rate limit.
+  return aiJson({ system: SYSTEM, prompt: extractionPrompt(e), schema: SCHEMA, fast: true }, (v) => Extraction.parse(v));
 }

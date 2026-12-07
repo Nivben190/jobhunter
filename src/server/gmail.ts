@@ -141,22 +141,33 @@ async function ingestById(db: Db, userId: string, token: string, id: string) {
 
 // ---------- Backfill (90 days, resumable within the AI quota) ----------
 
-export async function runBackfill(db: Db, userId: string, maxMessages = 40): Promise<{ done: boolean; processed: number }> {
+export async function runBackfill(db: Db, userId: string, maxMessages = 200, timeBudgetMs = 150_000): Promise<{ done: boolean; processed: number }> {
   const c = await getGmailConnection(db, userId);
   if (!c || c.data.backfill?.done) return { done: true, processed: 0 };
   const token = await googleAccessToken(db, userId);
   if (!token) return { done: true, processed: 0 };
   const bf = c.data.backfill ?? { pageToken: null, index: 0, done: false, processed: 0, stored: 0 };
   let handled = 0;
+  const deadline = Date.now() + timeBudgetMs;
   try {
-    while (handled < maxMessages) {
+    outer: while (handled < maxMessages) {
       const q = encodeURIComponent(`${GMAIL_BACKFILL_QUERY} newer_than:90d`);
       const page = await gmailFetch<{ messages?: { id: string }[]; nextPageToken?: string }>(token, `/messages?q=${q}&maxResults=50${bf.pageToken ? `&pageToken=${bf.pageToken}` : ""}`);
       const ids = page.messages ?? [];
       while (bf.index < ids.length && handled < maxMessages) {
-        const r = await ingestById(db, userId, token, ids[bf.index].id);
+        if (Date.now() > deadline) break outer;
+        let r;
+        try {
+          r = await ingestById(db, userId, token, ids[bf.index].id);
+        } catch (e) {
+          // Free-tier per-minute limit: wait for the window to reset and retry the same message (time permitting).
+          const perMinute = e instanceof AiUnavailable && e.retryable && !e.message.includes("quota reached");
+          if (perMinute && deadline - Date.now() > 40_000) { await new Promise((res) => setTimeout(res, 20_000)); continue; }
+          throw e;
+        }
         bf.index++; bf.processed++; handled++;
         if (r === "stored") bf.stored++;
+        if (handled % 10 === 0) await saveData(db, c.id, { ...c.data, backfill: bf }); // keep progress if the function is cut off
       }
       if (bf.index < ids.length) break; // budget used up mid-page
       if (!page.nextPageToken) { bf.done = true; break; }

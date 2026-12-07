@@ -250,7 +250,7 @@ export async function syncMailNowAction(): Promise<State> {
   const { user, db } = await ctx();
   try {
     const n = await syncNewMail(db, user.id);
-    const bf = await runBackfill(db, user.id, 25);
+    const bf = await runBackfill(db, user.id, 40, 50_000);
     refresh();
     return { ok: `Checked ${n} new and ${bf.processed} older message(s)${bf.done ? "" : " — Backfill continues automatically"}` };
   } catch (e) {
