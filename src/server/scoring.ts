@@ -49,13 +49,13 @@ function profileText(p: NonNullable<Awaited<ReturnType<typeof getProfile>>>) {
 }
 
 /** Score unscored (or stale) Jobs, newest first. Returns ids that crossed the hot-job threshold. */
-export async function scorePendingJobs(db: Db, userId: string, maxBatches = 3): Promise<{ scored: number; hot: string[] }> {
+export async function scorePendingJobs(db: Db, userId: string, maxBatches = 3, deadline = Infinity): Promise<{ scored: number; hot: string[] }> {
   const profile = await getProfile(db, userId);
   if (!profile || !aiConfigured() || (!profile.cvText && !profile.targetTitles.length)) return { scored: 0, hot: [] };
   const applied = db.select({ id: applications.jobId }).from(applications).where(eq(applications.userId, userId));
   let scored = 0;
   const hot: string[] = [];
-  for (let b = 0; b < maxBatches; b++) {
+  for (let b = 0; b < maxBatches && Date.now() < deadline; b++) {
     const pending = await db
       .select({ id: jobs.id, title: jobs.title, location: jobs.location, description: jobs.description, company: companies.name })
       .from(jobs).innerJoin(companies, eq(companies.id, jobs.companyId))

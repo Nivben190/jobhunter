@@ -20,27 +20,44 @@ async function activeUsers(db: Db) {
 }
 
 /** Every few hours: new mail fallback, Backfill progress, Watched Company boards, Match Scores, hot-job Alerts. */
+/** Vercel Hobby functions stop at 300s; finish comfortably inside that. Every step is resumable next run. */
+const RUN_BUDGET_MS = 240_000;
+
 export async function runFrequent(db: Db): Promise<Log> {
   const log: Log = [];
-  for (const u of await db.select().from(users)) {
+  const deadline = Date.now() + RUN_BUDGET_MS;
+  const all = await db.select().from(users);
+  for (const [i, u] of all.entries()) {
+    // Fair share of what's left for this user (and everyone after them).
+    const userDeadline = Date.now() + (deadline - Date.now()) / (all.length - i);
     try {
-      if (await getGmailConnection(db, u.id)) {
-        const n = await syncNewMail(db, u.id);
-        const bf = await runBackfill(db, u.id);
-        log.push(`${u.email}: mail +${n}, backfill ${bf.processed}${bf.done ? " (done)" : ""}`);
+      const gmail = await getGmailConnection(db, u.id);
+      const n = gmail ? await syncNewMail(db, u.id) : 0;
+      let fresh: string[] = [];
+      let watchedCount = 0, scored = 0;
+      if (!u.huntPaused) {
+        const watched = await db.select().from(schema.watchedCompanies).where(eq(schema.watchedCompanies.userId, u.id));
+        watchedCount = watched.length;
+        for (const w of watched) {
+          if (Date.now() > userDeadline - 30_000) break;
+          fresh.push(...(await syncWatchedCompany(db, u.id, w.id)).newJobIds);
+        }
+        scored = (await scorePendingJobs(db, u.id, 3, userDeadline - 20_000)).scored;
       }
+      // The 90-day Backfill is resumable, so it simply gets whatever time remains.
+      const left = userDeadline - Date.now() - 10_000;
+      const bf = gmail && left > 15_000 ? await runBackfill(db, u.id, 200, left) : { processed: 0, done: !!gmail?.data.backfill?.done };
+      log.push(`${u.email}: mail +${n}, backfill ${bf.processed}${bf.done ? " (done)" : ""}`);
       if (u.huntPaused) continue;
-      const watched = await db.select().from(schema.watchedCompanies).where(eq(schema.watchedCompanies.userId, u.id));
-      const fresh: string[] = [];
-      for (const w of watched) fresh.push(...(await syncWatchedCompany(db, u.id, w.id)).newJobIds);
-      const { scored } = await scorePendingJobs(db, u.id);
+      fresh = [...new Set(fresh)];
+      const watchedLen = watchedCount;
       if (fresh.length) {
         const hot = await db.select({ id: jobs.id, title: jobs.title, score: jobs.matchScore, company: companies.name, reason: jobs.matchReason })
           .from(jobs).innerJoin(companies, eq(companies.id, jobs.companyId))
           .where(and(inArray(jobs.id, fresh), gte(jobs.matchScore, HOT_JOB_SCORE)));
         for (const h of hot) await notify(db, u.id, { kind: "hot_job", title: `${h.score} match: ${h.company} · ${h.title}`, body: h.reason, url: `/jobs?open=${h.id}` });
       }
-      log.push(`${u.email}: boards ${watched.length}, new jobs ${fresh.length}, scored ${scored}`);
+      log.push(`${u.email}: boards ${watchedLen}, new jobs ${fresh.length}, scored ${scored}`);
     } catch (e) {
       log.push(`${u.email}: ERROR ${e instanceof Error ? e.message : e}`);
     }
