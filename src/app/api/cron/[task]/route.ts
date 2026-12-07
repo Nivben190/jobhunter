@@ -1,6 +1,27 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getDb } from "@/db";
 import { runDaily, runFrequent } from "@/server/scheduler";
+import { ai } from "@/server/ai";
+import { schema, type Db } from "@/db";
+
+/** Which integrations are configured, plus a live DB query and one tiny AI call. Never returns secret values. */
+async function health(db: Db) {
+  const set = (k: string) => !!process.env[k];
+  const out: Record<string, unknown> = {
+    database: process.env.DATABASE_URL ? "neon" : "pglite",
+    users: (await db.select({ id: schema.users.id }).from(schema.users)).length,
+    configured: {
+      gemini: set("GEMINI_API_KEY"), google: set("GOOGLE_CLIENT_ID") && set("GOOGLE_CLIENT_SECRET"), gmailPush: set("GMAIL_PUBSUB_TOPIC"),
+      resend: set("RESEND_API_KEY"), telegram: set("TELEGRAM_BOT_TOKEN"), push: set("VAPID_PUBLIC_KEY"), appUrl: process.env.APP_URL ?? null,
+    },
+  };
+  try {
+    out.ai = (await ai({ system: "Reply with exactly: OK", prompt: "ping", fast: true })).trim().slice(0, 20);
+  } catch (e) {
+    out.ai = `error: ${e instanceof Error ? e.message.slice(0, 200) : e}`;
+  }
+  return out;
+}
 
 export const maxDuration = 300;
 
@@ -15,6 +36,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ task
   const db = await getDb();
   const started = Date.now();
   let log: string[];
+  if (task === "health") return NextResponse.json(await health(db));
   if (task === "frequent") log = await runFrequent(db);
   else if (task === "daily") log = await runDaily(db);
   else return new NextResponse("unknown task", { status: 404 });
