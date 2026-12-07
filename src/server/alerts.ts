@@ -31,15 +31,22 @@ export function inQuietHours(now: Date, tz: string, start: number | null, end: n
   return start < end ? hour >= start && hour < end : hour >= start || hour < end;
 }
 
-export type NotifyInput = { kind: AlertKind; title: string; body?: string | null; url?: string | null };
+/** `at` = when it actually happened (e.g. LinkedIn's own timestamp); defaults to now. */
+export type NotifyInput = { kind: AlertKind; title: string; body?: string | null; url?: string | null; at?: Date | null };
+
+/** News older than this (e.g. found on a first sync) is recorded with its real date but doesn't interrupt. */
+const STALE_MS = 48 * 3600_000;
 
 export async function notify(db: Db, userId: string, n: NotifyInput) {
   const [user] = await db.select().from(schema.users).where(eq(schema.users.id, userId));
   if (!user) return;
+  const now = new Date();
+  const at = n.at && n.at < now ? n.at : now;
   const channels = channelsFor(user.alertPrefs, n.kind);
-  if (channels.includes("inapp")) await db.insert(schema.notifications).values({ userId, kind: n.kind, title: n.title, body: n.body ?? null, url: n.url ?? null });
+  if (channels.includes("inapp")) await db.insert(schema.notifications).values({ userId, kind: n.kind, title: n.title, body: n.body ?? null, url: n.url ?? null, createdAt: at });
+  if (now.getTime() - at.getTime() > STALE_MS) return;
   // Quiet hours hold back interruptions; the in-app record is still there in the morning.
-  if (inQuietHours(new Date(), user.timezone, user.quietStartHour, user.quietEndHour)) return;
+  if (inQuietHours(now, user.timezone, user.quietStartHour, user.quietEndHour)) return;
   const link = n.url ? `${process.env.APP_URL ?? ""}${n.url}` : process.env.APP_URL ?? "";
   if (channels.includes("telegram")) {
     const { sendTelegramToUser } = await import("./telegram");

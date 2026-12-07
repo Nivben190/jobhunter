@@ -217,10 +217,10 @@ async function applySignalToApplication(db: Db, userId: string, applicationId: s
 async function alertFor(db: Db, userId: string, s: SignalInput, applicationId: string | null) {
   const where = s.roleTitle ? `${s.companyName} · ${s.roleTitle}` : s.companyName;
   const url = applicationId ? `/applications?open=${applicationId}` : "/";
-  if (s.kind === "interview") await notify(db, userId, { kind: "interview", title: `Interview: ${where}`, body: s.summary, url });
-  else if (s.kind === "offer") await notify(db, userId, { kind: "offer", title: `Offer: ${where} 🎉`, body: s.summary, url });
-  else if (s.kind === "recruiter_outreach") await notify(db, userId, { kind: "recruiter_outreach", title: `Recruiter: ${where}`, body: s.summary, url });
-  else if (s.kind === "rejected" || s.kind === "viewed") await notify(db, userId, { kind: "stage_change", title: `${s.kind === "viewed" ? "Viewed" : "Rejected"}: ${where}`, body: s.summary, url });
+  if (s.kind === "interview") await notify(db, userId, { kind: "interview", title: `Interview: ${where}`, body: s.summary, url, at: s.occurredAt });
+  else if (s.kind === "offer") await notify(db, userId, { kind: "offer", title: `Offer: ${where} 🎉`, body: s.summary, url, at: s.occurredAt });
+  else if (s.kind === "recruiter_outreach") await notify(db, userId, { kind: "recruiter_outreach", title: `Recruiter: ${where}`, body: s.summary, url, at: s.occurredAt });
+  else if (s.kind === "rejected" || s.kind === "viewed") await notify(db, userId, { kind: "stage_change", title: `${s.kind === "viewed" ? "Viewed" : "Rejected"}: ${where}`, body: s.summary, url, at: s.occurredAt });
 }
 
 /** The User's one-click Needs Review decision. */

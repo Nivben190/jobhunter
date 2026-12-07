@@ -66,6 +66,16 @@ describe("extension API", () => {
     expect((await listApplications(db, userId)).find((a) => a.company === "Legit Security")?.stage).toBe("interviewing");
   });
 
+  it("Alerts from old LinkedIn notifications keep LinkedIn's real date", async () => {
+    const threeDaysAgo = new Date(Date.now() - 3 * 86400_000);
+    await syncPortal(db, userId, { portal: "linkedin_notifications", items: [
+      { companyName: "Moveo Group", roleTitle: "Senior Full stack Developer (.NET Core + React)", kind: "recruiter_outreach", occurredAt: threeDaysAgo.toISOString() },
+    ] });
+    const [alert] = await db.select().from(schema.notifications).where(eq(schema.notifications.kind, "recruiter_outreach"));
+    expect(alert.title).toContain("Moveo Group");
+    expect(Math.abs(alert.createdAt.getTime() - threeDaysAgo.getTime())).toBeLessThan(1000);
+  });
+
   it("LinkedIn connections become Contacts that light up 'You know N people here'", async () => {
     await syncConnections(db, userId, { items: [
       { name: "Dana Levi", title: "Engineering Manager", company: "Wix", linkedinUrl: "https://www.linkedin.com/in/dana" },
