@@ -76,6 +76,20 @@ describe("extension API", () => {
     expect(Math.abs(alert.createdAt.getTime() - threeDaysAgo.getTime())).toBeLessThan(1000);
   });
 
+  it("a job page saying 'No longer accepting applications' closes the Job; seeing it open again reopens it", async () => {
+    const { syncJobDetail } = await import("./extension");
+    const base = { companyName: "Ecoplant", title: "Full Stack Team Leader", location: "Herzliya (Hybrid)", externalId: "77", description: "Node.js, React and C# services", applicants: 38 };
+    const { jobId } = await syncJobDetail(db, userId, { ...base, closed: true });
+    let [j] = await db.select().from(schema.jobs).where(eq(schema.jobs.id, jobId));
+    expect(j.closedAt).not.toBeNull();
+    expect(j.applicants).toBe(38);
+    expect(j.workplace).toBe("Hybrid");
+    await syncJobDetail(db, userId, { ...base, applicants: 41, closed: false });
+    [j] = await db.select().from(schema.jobs).where(eq(schema.jobs.id, jobId));
+    expect(j.closedAt).toBeNull();
+    expect(j.applicants).toBe(41);
+  });
+
   it("LinkedIn connections become Contacts that light up 'You know N people here'", async () => {
     await syncConnections(db, userId, { items: [
       { name: "Dana Levi", title: "Engineering Manager", company: "Wix", linkedinUrl: "https://www.linkedin.com/in/dana" },

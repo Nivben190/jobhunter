@@ -60,7 +60,7 @@ export async function scorePendingJobs(db: Db, userId: string, maxBatches = 3): 
       .select({ id: jobs.id, title: jobs.title, location: jobs.location, description: jobs.description, company: companies.name })
       .from(jobs).innerJoin(companies, eq(companies.id, jobs.companyId))
       .where(and(
-        eq(jobs.userId, userId), isNull(jobs.dismissedAt), notInArray(jobs.id, applied),
+        eq(jobs.userId, userId), isNull(jobs.dismissedAt), isNull(jobs.closedAt), notInArray(jobs.id, applied),
         gte(jobs.firstSeenAt, new Date(Date.now() - 14 * 86400_000)),
         or(isNull(jobs.matchProfileVersion), sql`${jobs.matchProfileVersion} <> ${profile.version}`),
       ))
@@ -99,7 +99,7 @@ export async function dailyPicks(db: Db, userId: string, limit = PICKS_COUNT) {
     })
     .from(jobs).innerJoin(companies, eq(companies.id, jobs.companyId))
     .where(and(
-      eq(jobs.userId, userId), isNull(jobs.dismissedAt), notInArray(jobs.id, applied),
+      eq(jobs.userId, userId), isNull(jobs.dismissedAt), isNull(jobs.closedAt), notInArray(jobs.id, applied),
       gte(jobs.firstSeenAt, new Date(Date.now() - 48 * 3600_000)), gte(jobs.matchScore, PICKS_MIN_SCORE),
     ))
     .orderBy(desc(jobs.matchScore), desc(jobs.firstSeenAt)).limit(limit);

@@ -5,6 +5,7 @@ import type { SignalKind, Source, Stage, UndoPayload } from "@/db/schema";
 import { matchSignal } from "@/domain/matching";
 import { emailDomain, isSharedSender, jobDedupeKey, normalizeCompany, registrableDomain } from "@/domain/normalize";
 import { applySignal, setStageByUser, STAGE_LABEL } from "@/domain/stages";
+import { detectWorkplace } from "@/domain/skills";
 import { notify } from "./alerts";
 
 const { companies, jobs, jobSources, applications, activity, signals } = schema;
@@ -38,6 +39,11 @@ export type JobInput = {
   postedAt?: Date | null;
   source: Source;
   externalId?: string | null;
+  /** Latest applicant count seen on the job page */
+  applicants?: number | null;
+  workplace?: string | null;
+  /** true = no longer accepting applications; false = seen open (reopens); undefined = unknown */
+  closed?: boolean;
 };
 
 export async function upsertJob(db: Db, userId: string, input: JobInput) {
@@ -45,10 +51,12 @@ export async function upsertJob(db: Db, userId: string, input: JobInput) {
   const dedupeKey = jobDedupeKey(company.name, input.title);
   let [job] = await db.select().from(jobs).where(and(eq(jobs.userId, userId), eq(jobs.dedupeKey, dedupeKey)));
   let created = false;
+  const workplace = input.workplace ?? detectWorkplace(input.location);
   if (!job) {
     const inserted = await db.insert(jobs).values({
       userId, companyId: company.id, title: input.title.trim(), location: input.location ?? null, url: input.url ?? null,
       description: input.description ?? null, postedAt: input.postedAt ?? null, dedupeKey,
+      applicants: input.applicants ?? null, workplace, closedAt: input.closed ? new Date() : null,
     }).onConflictDoNothing().returning();
     created = inserted.length > 0;
     [job] = created ? inserted : await db.select().from(jobs).where(and(eq(jobs.userId, userId), eq(jobs.dedupeKey, dedupeKey)));
@@ -62,6 +70,11 @@ export async function upsertJob(db: Db, userId: string, input: JobInput) {
       patch.matchProfileVersion = null; // re-score with the fuller description
     }
     if (!job.postedAt && input.postedAt) patch.postedAt = input.postedAt;
+    if (!job.workplace && workplace) patch.workplace = workplace;
+    // Live facts: always take the latest reading.
+    if (input.applicants != null && input.applicants !== job.applicants) patch.applicants = input.applicants;
+    if (input.closed === true && !job.closedAt) patch.closedAt = new Date();
+    if (input.closed === false && job.closedAt) patch.closedAt = null;
     if (Object.keys(patch).length) [job] = await db.update(jobs).set(patch).where(eq(jobs.id, job.id)).returning();
   }
   await db.insert(jobSources).values({ jobId: job.id, source: input.source, externalId: input.externalId ?? null, url: input.url ?? null }).onConflictDoNothing();

@@ -105,6 +105,12 @@ export const jobs = pgTable("jobs", {
   matchScore: integer("match_score"),
   matchReason: text("match_reason"),
   matchProfileVersion: integer("match_profile_version"),
+  /** Applicant count as last seen on the job page (LinkedIn "26 applicants" / "38 people clicked apply") */
+  applicants: integer("applicants"),
+  /** Set when the job stops accepting applications or disappears from its careers board; closed Jobs are hidden. */
+  closedAt: timestamp("closed_at", { withTimezone: true }),
+  /** "On-site" | "Hybrid" | "Remote" when known */
+  workplace: text("workplace"),
 }, (t) => [uniqueIndex("jobs_user_dedupe_uq").on(t.userId, t.dedupeKey), index("jobs_user_seen_idx").on(t.userId, t.firstSeenAt)]);
 
 export const jobSources = pgTable("job_sources", {

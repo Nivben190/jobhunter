@@ -18,7 +18,12 @@
     const companyName = dot > 0 ? rest[dot - 1] : rest[0];
     const location = dot >= 0 ? rest[dot + 1] : null;
     if (!title || !companyName || companyName.length > 80) continue;
-    byId.set(id, { title, companyName, location, url: `https://www.linkedin.com/jobs/view/${id}/`, externalId: id });
+    const postedText = rest.find((t) => /^(posted|reposted)\b/i.test(t) || /^\d+\s+\w+\s+ago$/i.test(t)) || "";
+    byId.set(id, {
+      title, companyName, location, url: `https://www.linkedin.com/jobs/view/${id}/`, externalId: id,
+      postedAt: JH.relativeToIso(postedText),
+      closed: rest.some((t) => /no longer accepting applications/i.test(t)) || undefined,
+    });
   }
   await JH.send({ type: "jobs", items: [...byId.values()] });
 })();

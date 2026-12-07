@@ -1,38 +1,42 @@
-import { and, desc, eq, ilike, isNotNull, isNull, notInArray, or, type SQL } from "drizzle-orm";
+import { and, desc, eq, isNotNull, isNull, notInArray, type SQL } from "drizzle-orm";
 import Link from "next/link";
 import { getDb, schema } from "@/db";
 import { ActionButton } from "@/components/action-button";
 import { ActionForm, Submit } from "@/components/form";
-import { IconJobs, IconSearch, IconSpark } from "@/components/icons";
-import { JobCard } from "@/components/job-card";
+import { IconSpark } from "@/components/icons";
+import { JobsExplorer, type ExplorerJob } from "@/components/jobs-explorer";
+import { detectWorkplace, extractSkills } from "@/domain/skills";
 import { timeAgo } from "@/components/stage";
-import { Avatar, Badge, EmptyState, PageHeader, Section } from "@/components/ui";
+import { Avatar, Badge, PageHeader, Section } from "@/components/ui";
 import { requireUser } from "@/server/auth";
 import { annotateJobs } from "@/server/scoring";
 import { addWatchedAction, removeWatchedAction, rescoreNowAction, syncWatchedAction } from "../actions";
 
 export const metadata = { title: "Jobs" };
 
-export default async function JobsPage({ searchParams }: { searchParams: Promise<{ tab?: string; q?: string; min?: string; open?: string }> }) {
+export default async function JobsPage({ searchParams }: { searchParams: Promise<{ tab?: string; open?: string }> }) {
   const user = await requireUser();
   const db = await getDb();
-  const { tab = "all", q, min, open } = await searchParams;
+  const { tab = "all", open } = await searchParams;
   const { jobs, companies, applications, jobSources, watchedCompanies } = schema;
 
   const applied = db.select({ id: applications.jobId }).from(applications).where(eq(applications.userId, user.id));
-  const filters: SQL[] = [eq(jobs.userId, user.id), notInArray(jobs.id, applied)];
+  // Closed jobs ("No longer accepting applications" / gone from the careers board) are never shown.
+  const filters: SQL[] = [eq(jobs.userId, user.id), notInArray(jobs.id, applied), isNull(jobs.closedAt)];
   if (tab === "saved") filters.push(isNotNull(jobs.savedAt));
   else filters.push(isNull(jobs.dismissedAt));
-  if (q) filters.push(or(ilike(jobs.title, `%${q}%`), ilike(companies.name, `%${q}%`), ilike(jobs.location, `%${q}%`))!);
   const rows = await db
     .select({ id: jobs.id, title: jobs.title, location: jobs.location, url: jobs.url, score: jobs.matchScore, reason: jobs.matchReason,
-      firstSeenAt: jobs.firstSeenAt, savedAt: jobs.savedAt, companyId: companies.id, company: companies.name, source: jobSources.source })
+      firstSeenAt: jobs.firstSeenAt, postedAt: jobs.postedAt, savedAt: jobs.savedAt, applicants: jobs.applicants, workplace: jobs.workplace,
+      description: jobs.description, companyId: companies.id, company: companies.name, source: jobSources.source })
     .from(jobs).innerJoin(companies, eq(companies.id, jobs.companyId)).leftJoin(jobSources, eq(jobSources.jobId, jobs.id))
-    .where(and(...filters)).orderBy(desc(jobs.firstSeenAt)).limit(300);
-  const unique = [...new Map(rows.map((r) => [r.id, r])).values()].filter((r) => !min || (r.score ?? 0) >= Number(min));
-  // Best matches first, unscored last; the job you came for (from an Alert) on top.
-  unique.sort((a, b) => (a.id === open ? -1 : b.id === open ? 1 : (b.score ?? -1) - (a.score ?? -1)));
-  const list = await annotateJobs(db, user.id, unique.slice(0, 120));
+    .where(and(...filters)).orderBy(desc(jobs.firstSeenAt)).limit(400);
+  const unique = [...new Map(rows.map((r) => [r.id, r])).values()];
+  const annotated = await annotateJobs(db, user.id, unique);
+  const explorerJobs: ExplorerJob[] = annotated.map(({ description, ...j }) => ({
+    ...j, firstSeenAt: j.firstSeenAt.toISOString(), postedAt: j.postedAt?.toISOString() ?? null, savedAt: j.savedAt?.toISOString() ?? null,
+    workplace: j.workplace ?? detectWorkplace(j.location, description), skills: extractSkills(j.title, description),
+  }));
   const unscored = unique.filter((j) => j.score == null).length;
 
   const watched = await db.select({ w: watchedCompanies, company: companies.name }).from(watchedCompanies)
@@ -52,34 +56,16 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
         <PageHeader
           title="Jobs"
           subtitle={`${unique.length} open jobs you haven't applied to${unscored ? ` · ${unscored} waiting for a Match Score` : ""}`}
-          actions={<div className="flex rounded-xl border border-zinc-200 bg-white p-1 text-sm shadow-card dark:border-zinc-800 dark:bg-zinc-900">{tabLink("all", "All")}{tabLink("saved", "Saved")}</div>}
+          actions={<>
+            {unscored > 0 && (
+              <ActionForm action={rescoreNowAction} className="flex items-center" inlineOk={false}>
+                <Submit className="btn-secondary"><IconSpark className="h-4 w-4 text-accent-500" />Score {Math.min(unscored, 16)} now</Submit>
+              </ActionForm>
+            )}
+            <div className="flex rounded-xl border border-zinc-200 bg-white p-1 text-sm shadow-card dark:border-zinc-800 dark:bg-zinc-900">{tabLink("all", "All")}{tabLink("saved", "Saved")}</div>
+          </>}
         />
-
-        <div className="mb-5 flex flex-wrap items-center gap-2">
-          <form className="flex flex-1 flex-wrap gap-2">
-            <input type="hidden" name="tab" value={tab} />
-            <div className="relative min-w-56 max-w-md flex-1">
-              <IconSearch className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
-              <input name="q" defaultValue={q} placeholder="Title, company, location…" className="input pl-9" />
-            </div>
-            <select name="min" defaultValue={min ?? ""} className="input w-auto">
-              <option value="">Any score</option><option value="60">60+</option><option value="75">75+</option><option value="90">90+</option>
-            </select>
-            <button className="btn-secondary">Filter</button>
-          </form>
-          {unscored > 0 && (
-            <ActionForm action={rescoreNowAction} className="flex items-center" inlineOk={false}>
-              <Submit className="btn-secondary"><IconSpark className="h-4 w-4 text-accent-500" />Score {Math.min(unscored, 16)} now</Submit>
-            </ActionForm>
-          )}
-        </div>
-
-        {list.length === 0 ? (
-          <EmptyState icon={<IconJobs className="h-6 w-6" />} title={tab === "saved" ? "No Saved Jobs" : "No jobs yet"}
-            body={tab === "saved" ? "Use Save on any job card to keep it here." : "Jobs arrive from LinkedIn (sync the extension), job-alert emails, and the Watched Companies below."} />
-        ) : (
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{list.map((j) => <JobCard key={j.id} job={j} highlight={j.id === open} />)}</div>
-        )}
+        <JobsExplorer jobs={explorerJobs} highlight={open} />
       </div>
 
       <Section title="Watched Companies" className="scroll-mt-24" action={<span className="muted text-xs">Greenhouse · Lever · Ashby · Comeet</span>}>

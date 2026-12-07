@@ -75,10 +75,12 @@ export async function syncPortal(db: Db, userId: string, b: z.infer<typeof Porta
   return { recorded };
 }
 
+const isoDate = (s: string | null | undefined) => { const d = s ? new Date(s) : null; return d && !Number.isNaN(d.getTime()) ? d : null; };
+
 export const JobsBody = z.object({
   items: z.array(z.object({
     companyName: z.string().min(1).max(120), title: z.string().min(1).max(200), location: z.string().nullish(),
-    url: z.string().nullish(), externalId: z.string().nullish(),
+    url: z.string().nullish(), externalId: z.string().nullish(), postedAt: z.string().nullish(), closed: z.boolean().optional(),
   })).max(300),
 });
 
@@ -86,10 +88,29 @@ export const JobsBody = z.object({
 export async function syncJobs(db: Db, userId: string, b: z.infer<typeof JobsBody>) {
   let added = 0;
   for (const j of b.items) {
-    const { created } = await upsertJob(db, userId, { companyName: j.companyName, title: j.title, location: j.location ?? null, url: j.url ?? null, source: "linkedin", externalId: j.externalId ?? null });
+    const { created } = await upsertJob(db, userId, {
+      companyName: j.companyName, title: j.title, location: j.location ?? null, url: j.url ?? null, source: "linkedin",
+      externalId: j.externalId ?? null, postedAt: isoDate(j.postedAt), closed: j.closed,
+    });
     if (created) added++;
   }
   return { added };
+}
+
+export const JobDetailBody = z.object({
+  companyName: z.string().min(1).max(120), title: z.string().min(1).max(200), location: z.string().nullish(), url: z.string().nullish(),
+  externalId: z.string().nullish(), postedAt: z.string().nullish(), applicants: z.number().int().nonnegative().nullish(),
+  workplace: z.string().max(20).nullish(), description: z.string().max(30000).nullish(), closed: z.boolean(),
+});
+
+/** A LinkedIn job page the User opened: full requirements, applicant count, and whether it still accepts applications. */
+export async function syncJobDetail(db: Db, userId: string, b: z.infer<typeof JobDetailBody>) {
+  const { job, created } = await upsertJob(db, userId, {
+    companyName: b.companyName, title: b.title, location: b.location ?? null, url: b.url ?? null, source: "linkedin",
+    externalId: b.externalId ?? null, postedAt: isoDate(b.postedAt), applicants: b.applicants ?? null,
+    workplace: b.workplace ?? null, description: b.description ?? null, closed: b.closed,
+  });
+  return { jobId: job.id, created, closed: b.closed };
 }
 
 export const ConnectionsBody = z.object({

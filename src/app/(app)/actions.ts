@@ -390,3 +390,27 @@ export async function revokeInviteAction(inviteId: string) {
   await db.delete(schema.invites).where(eq(schema.invites.id, inviteId));
   refresh();
 }
+
+// ---------- Feed refresh ("Get latest jobs") ----------
+
+/** Pulls the latest from every server-side Source now: Watched Company boards, new mail, then scores a batch. */
+export async function refreshFeedAction(): Promise<{ ok?: string; error?: string }> {
+  const { user, db } = await ctx();
+  const started = Date.now();
+  let newJobs = 0, closed = 0, mail = 0, scored = 0;
+  const watched = await db.select().from(schema.watchedCompanies).where(eq(schema.watchedCompanies.userId, user.id));
+  for (const w of watched) {
+    if (Date.now() - started > 40_000) break;
+    const r = await syncWatchedCompany(db, user.id, w.id);
+    newJobs += r.newJobIds.length;
+    closed += r.closed ?? 0;
+  }
+  try { mail = await syncNewMail(db, user.id); } catch { /* Gmail not connected or expired — shown in Settings */ }
+  try { scored = (await scorePendingJobs(db, user.id, 1)).scored; } catch { /* AI busy — next run */ }
+  refresh();
+  const parts = [`${watched.length} careers board${watched.length === 1 ? "" : "s"} checked`, `${newJobs} new job${newJobs === 1 ? "" : "s"}`];
+  if (closed) parts.push(`${closed} closed removed`);
+  if (mail) parts.push(`${mail} new email${mail === 1 ? "" : "s"}`);
+  if (scored) parts.push(`${scored} scored`);
+  return { ok: parts.join(" · ") };
+}

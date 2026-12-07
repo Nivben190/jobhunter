@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import type { Db } from "@/db";
 import { schema } from "@/db";
 import { upsertJob } from "./tracking";
@@ -95,7 +95,7 @@ export async function guessBoard(companyName: string): Promise<{ board: Board; t
   return null;
 }
 
-export async function syncWatchedCompany(db: Db, userId: string, watchedId: string): Promise<{ newJobIds: string[]; error?: string }> {
+export async function syncWatchedCompany(db: Db, userId: string, watchedId: string): Promise<{ newJobIds: string[]; closed?: number; error?: string }> {
   const [w] = await db.select().from(schema.watchedCompanies).where(and(eq(schema.watchedCompanies.id, watchedId), eq(schema.watchedCompanies.userId, userId)));
   if (!w) return { newJobIds: [] };
   const [company] = await db.select().from(schema.companies).where(eq(schema.companies.id, w.companyId));
@@ -105,13 +105,20 @@ export async function syncWatchedCompany(db: Db, userId: string, watchedId: stri
     for (const j of list) {
       const { job, created } = await upsertJob(db, userId, {
         companyName: company.name, title: j.title, location: j.location, url: j.url, description: j.description,
-        postedAt: j.postedAt, source: w.board, externalId: j.externalId,
+        postedAt: j.postedAt, source: w.board, externalId: j.externalId, closed: false,
       });
       // On the very first sync everything is "new"; only count jobs posted in the last 3 days as fresh.
       if (created && (w.lastCheckedAt || (j.postedAt && Date.now() - j.postedAt.getTime() < 3 * 86400_000))) newJobIds.push(job.id);
     }
+    // A job that vanished from the company's own board is no longer accepting applications.
+    const live = new Set(list.map((j) => j.externalId));
+    const known = await db.select({ jobId: schema.jobSources.jobId, externalId: schema.jobSources.externalId })
+      .from(schema.jobSources).innerJoin(schema.jobs, eq(schema.jobs.id, schema.jobSources.jobId))
+      .where(and(eq(schema.jobs.userId, userId), eq(schema.jobs.companyId, w.companyId), eq(schema.jobSources.source, w.board), isNull(schema.jobs.closedAt)));
+    const gone = known.filter((k) => k.externalId && !live.has(k.externalId)).map((k) => k.jobId);
+    if (gone.length && list.length) await db.update(schema.jobs).set({ closedAt: new Date() }).where(inArray(schema.jobs.id, gone));
     await db.update(schema.watchedCompanies).set({ lastCheckedAt: new Date(), lastError: null }).where(eq(schema.watchedCompanies.id, w.id));
-    return { newJobIds };
+    return { newJobIds, closed: gone.length };
   } catch (e) {
     const error = e instanceof Error ? e.message : String(e);
     await db.update(schema.watchedCompanies).set({ lastCheckedAt: new Date(), lastError: error }).where(eq(schema.watchedCompanies.id, w.id));

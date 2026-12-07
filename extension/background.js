@@ -75,6 +75,10 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         const r = await api("jobs", { items: msg.items });
         await log(`recommended jobs: ${msg.items.length} seen, ${r.added} new`);
         reply({ ok: true, ...r });
+      } else if (msg.type === "job-detail") {
+        const r = await api("job-detail", msg.job);
+        await log(`job page: ${msg.job.companyName} · ${msg.job.title}${msg.job.closed ? " — closed, hidden" : ""}${msg.job.applicants != null ? ` · ${msg.job.applicants} applicants` : ""}${r.created ? " (new)" : ""}`);
+        reply({ ok: true, ...r });
       } else if (msg.type === "connections") {
         const r = await api("connections", { items: msg.items });
         await log(`connections: ${msg.items.length} seen, ${r.added} new`);
