@@ -9,3 +9,7 @@ extension/dist/
 
 .vercel
 .env*
+
+# Chrome 'Pack extension' outputs (private signing key!)
+*.pem
+*.crx
