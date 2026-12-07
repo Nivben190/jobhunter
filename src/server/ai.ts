@@ -24,6 +24,8 @@ export class AiUnavailable extends Error {
   constructor(message: string, readonly retryable: boolean) { super(message); }
 }
 
+class RetiredModel extends Error {}
+
 /** Models get retired; pick the newest available Flash / Flash-Lite from Google's own list (cached per process). */
 let modelCache: { flash: string; lite: string; at: number } | null = null;
 
@@ -48,10 +50,28 @@ export async function availableModels(apiKey: string, refresh = false) {
 class GeminiProvider implements AiProvider {
   constructor(private apiKey: string) {}
 
+  /** Overloaded (503) / rate-limited (429): back off briefly, then try the other Flash model before giving up. */
   async generate(req: AiRequest, retried = false): Promise<string> {
     const configured = req.fast ? process.env.GEMINI_MODEL_FAST : process.env.GEMINI_MODEL;
     const auto = configured ? null : await availableModels(this.apiKey, retried);
-    const model = configured || (req.fast ? auto!.lite : auto!.flash);
+    const primary = configured || (req.fast ? auto!.lite : auto!.flash);
+    const fallback = auto ? (req.fast ? auto.flash : auto.lite) : null;
+    const attempts = [primary, primary, ...(fallback && fallback !== primary ? [fallback] : [])];
+    let last: AiUnavailable | null = null;
+    for (let i = 0; i < attempts.length; i++) {
+      if (i > 0) await new Promise((r) => setTimeout(r, 1500 * i));
+      try {
+        return await this.call(attempts[i], req);
+      } catch (e) {
+        if (e instanceof RetiredModel && !configured && !retried) return this.generate(req, true);
+        if (!(e instanceof AiUnavailable) || !e.retryable) throw e;
+        last = e;
+      }
+    }
+    throw last!;
+  }
+
+  private async call(model: string, req: AiRequest): Promise<string> {
     const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
       method: "POST",
       headers: { "content-type": "application/json", "x-goog-api-key": this.apiKey },
@@ -64,10 +84,10 @@ class GeminiProvider implements AiProvider {
         },
       }),
     });
-    // Retired model: refresh the list once and retry with the newest one.
-    if (res.status === 404 && !configured && !retried) return this.generate(req, true);
-    if (res.status === 429 || res.status >= 500) throw new AiUnavailable(`Gemini ${res.status}`, true);
-    if (!res.ok) throw new AiUnavailable(`Gemini ${res.status}: ${(await res.text()).slice(0, 300)}`, false);
+    if (res.status === 404) throw new RetiredModel(`Gemini model ${model} not available`);
+    const detail = async () => { try { return ((await res.json()) as { error?: { message?: string } }).error?.message?.slice(0, 200) ?? ""; } catch { return ""; } };
+    if (res.status === 429 || res.status >= 500) throw new AiUnavailable(`Gemini ${res.status} (${model}): ${await detail()}`, true);
+    if (!res.ok) throw new AiUnavailable(`Gemini ${res.status} (${model}): ${await detail()}`, false);
     const json = (await res.json()) as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
     const text = json.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("") ?? "";
     if (!text) throw new AiUnavailable("Gemini returned no content", true);
