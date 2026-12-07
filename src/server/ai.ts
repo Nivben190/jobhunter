@@ -24,11 +24,34 @@ export class AiUnavailable extends Error {
   constructor(message: string, readonly retryable: boolean) { super(message); }
 }
 
+/** Models get retired; pick the newest available Flash / Flash-Lite from Google's own list (cached per process). */
+let modelCache: { flash: string; lite: string; at: number } | null = null;
+
+export async function availableModels(apiKey: string, refresh = false) {
+  if (modelCache && !refresh && Date.now() - modelCache.at < 6 * 3600_000) return modelCache;
+  const res = await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200", { headers: { "x-goog-api-key": apiKey } });
+  if (!res.ok) throw new AiUnavailable(`Gemini models ${res.status}`, true);
+  const { models = [] } = (await res.json()) as { models?: { name: string; supportedGenerationMethods?: string[] }[] };
+  const names = models
+    .filter((m) => m.supportedGenerationMethods?.includes("generateContent"))
+    .map((m) => m.name.replace(/^models\//, ""))
+    .filter((n) => /^gemini-\d+(\.\d+)?-flash(-lite)?$/.test(n)); // stable names only (no -preview/-exp/dated)
+  const version = (n: string) => Number(n.match(/^gemini-(\d+(?:\.\d+)?)/)?.[1] ?? 0);
+  const newest = (lite: boolean) => names.filter((n) => n.endsWith("-lite") === lite).sort((a, b) => version(b) - version(a))[0];
+  const flash = newest(false);
+  const lite = newest(true) ?? flash;
+  if (!flash) throw new AiUnavailable("No Gemini Flash model available for this key", false);
+  modelCache = { flash, lite, at: Date.now() };
+  return modelCache;
+}
+
 class GeminiProvider implements AiProvider {
   constructor(private apiKey: string) {}
 
-  async generate(req: AiRequest): Promise<string> {
-    const model = req.fast ? process.env.GEMINI_MODEL_FAST || "gemini-2.5-flash-lite" : process.env.GEMINI_MODEL || "gemini-2.5-flash";
+  async generate(req: AiRequest, retried = false): Promise<string> {
+    const configured = req.fast ? process.env.GEMINI_MODEL_FAST : process.env.GEMINI_MODEL;
+    const auto = configured ? null : await availableModels(this.apiKey, retried);
+    const model = configured || (req.fast ? auto!.lite : auto!.flash);
     const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
       method: "POST",
       headers: { "content-type": "application/json", "x-goog-api-key": this.apiKey },
@@ -41,6 +64,8 @@ class GeminiProvider implements AiProvider {
         },
       }),
     });
+    // Retired model: refresh the list once and retry with the newest one.
+    if (res.status === 404 && !configured && !retried) return this.generate(req, true);
     if (res.status === 429 || res.status >= 500) throw new AiUnavailable(`Gemini ${res.status}`, true);
     if (!res.ok) throw new AiUnavailable(`Gemini ${res.status}: ${(await res.text()).slice(0, 300)}`, false);
     const json = (await res.json()) as { candidates?: { content?: { parts?: { text?: string }[] } }[] };

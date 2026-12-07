@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getDb } from "@/db";
 import { runDaily, runFrequent } from "@/server/scheduler";
-import { ai } from "@/server/ai";
+import { ai, availableModels } from "@/server/ai";
 import { schema, type Db } from "@/db";
 
 /** Which integrations are configured, plus a live DB query and one tiny AI call. Never returns secret values. */
@@ -16,7 +16,8 @@ async function health(db: Db) {
     },
   };
   try {
-    out.ai = (await ai({ system: "Reply with exactly: OK", prompt: "ping", fast: true })).trim().slice(0, 20);
+    if (process.env.GEMINI_API_KEY) out.models = await availableModels(process.env.GEMINI_API_KEY);
+    out.ai =(await ai({ system: "Reply with exactly: OK", prompt: "ping", fast: true })).trim().slice(0, 20);
   } catch (e) {
     out.ai = `error: ${e instanceof Error ? e.message.slice(0, 200) : e}`;
   }
