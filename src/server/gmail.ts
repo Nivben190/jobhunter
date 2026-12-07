@@ -164,7 +164,9 @@ export async function runBackfill(db: Db, userId: string, maxMessages = 40): Pro
     }
     await saveData(db, c.id, { ...c.data, backfill: bf, lastError: null, lastSyncAt: Date.now() });
   } catch (e) {
-    await saveData(db, c.id, { ...c.data, backfill: bf, lastError: e instanceof AiUnavailable ? null : String(e) });
+    // Quota/temporary AI limits are expected (resume later); anything else must be visible in Settings.
+    const quiet = e instanceof AiUnavailable && e.retryable;
+    await saveData(db, c.id, { ...c.data, backfill: bf, lastError: quiet ? null : String(e instanceof Error ? e.message : e).slice(0, 300) });
     if (!(e instanceof AiUnavailable)) throw e;
   }
   return { done: bf.done, processed: handled };
