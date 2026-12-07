@@ -1,6 +1,8 @@
 import { getDb } from "@/db";
 import { requireUser } from "@/server/auth";
 import { computeInsights } from "@/server/insights";
+import { EmptyState, Kpi, PageHeader } from "@/components/ui";
+import { IconInsights } from "@/components/icons";
 
 export const metadata = { title: "Insights" };
 
@@ -15,23 +17,23 @@ export default async function InsightsPage() {
 
   if (data.total === 0) {
     return (
-      <div className="space-y-4">
-        <h1 className="h1">Insights</h1>
-        <div className="card muted p-10 text-center text-sm">Insights appear once you have a few Applications.</div>
+      <div>
+        <PageHeader title="Insights" subtitle="What's working in your search" />
+        <EmptyState icon={<IconInsights className="h-6 w-6" />} title="Not enough data yet" body="Insights appear once you have a few Applications." />
       </div>
     );
   }
   const maxWeek = Math.max(1, ...data.weeks.map((w) => w.applied));
 
   return (
-    <div className="space-y-8">
-      <h1 className="h1">Insights</h1>
+    <div className="space-y-6">
+      <PageHeader title="Insights" subtitle="What's working in your search — funnel, response rates and pace" />
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <Stat label="Applications" value={String(data.total)} sub={`${data.active} still active`} />
-        <Stat label="Response rate" value={pct(data.responseRate)} sub="any reply, view or decision" />
-        <Stat label="Interview rate" value={pct(data.interviewRate)} sub="reached an interview" />
-        <Stat label="Median first reply" value={data.medianDays == null ? "—" : `${data.medianDays.toFixed(1)}d`} sub="after applying" />
+        <Kpi accent label="Applications" value={data.total} hint={`${data.active} still active`} />
+        <Kpi label="Response rate" value={pct(data.responseRate)} hint="any reply, view or decision" />
+        <Kpi label="Interview rate" value={pct(data.interviewRate)} hint="reached an interview" />
+        <Kpi label="Median first reply" value={data.medianDays == null ? "—" : `${data.medianDays.toFixed(1)}d`} hint="after applying" />
       </div>
 
       <section className="card p-5">
@@ -69,22 +71,13 @@ export default async function InsightsPage() {
   );
 }
 
-function Stat({ label, value, sub }: { label: string; value: string; sub: string }) {
-  return (
-    <div className="card p-4">
-      <p className="muted text-xs">{label}</p>
-      <p className="mt-1 text-2xl font-semibold tabular-nums">{value}</p>
-      <p className="muted mt-0.5 text-[11px]">{sub}</p>
-    </div>
-  );
-}
 
 function Bar({ label, value, max, right }: { label: string; value: number; max: number; right: string }) {
   return (
     <div className="group flex items-center gap-3 text-sm" title={`${label}: ${right}`}>
       <span className="w-28 shrink-0 text-zinc-600 dark:text-zinc-300">{label}</span>
       <div className="h-5 flex-1 rounded-[4px] bg-zinc-100 dark:bg-zinc-800">
-        <div className="h-full rounded-[4px] bg-accent-500 transition group-hover:bg-accent-600" style={{ width: `${max ? (value / max) * 100 : 0}%` }} />
+        <div className="h-full rounded-[4px] bg-linear-to-r from-accent-500 to-violet-500 transition group-hover:opacity-90" style={{ width: `${max ? (value / max) * 100 : 0}%` }} />
       </div>
       <span className="w-24 shrink-0 text-right tabular-nums text-zinc-600 dark:text-zinc-300">{right}</span>
     </div>

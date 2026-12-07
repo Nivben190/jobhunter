@@ -2,6 +2,8 @@ import { and, asc, desc, eq } from "drizzle-orm";
 import Link from "next/link";
 import { getDb, schema } from "@/db";
 import { StageSelect } from "@/components/board";
+import { ActionButton } from "@/components/action-button";
+import { Avatar } from "@/components/ui";
 import { CopyButton } from "@/components/copy-button";
 import { IconExternal, IconMail, IconX } from "@/components/icons";
 import { Markdown } from "@/components/markdown";
@@ -35,12 +37,13 @@ export async function ApplicationPanel({ userId, userName, applicationId, closeH
 
   return (
     <>
-      <Link href={closeHref} scroll={false} className="fixed inset-0 z-40 bg-zinc-950/20 backdrop-blur-[1px]" aria-label="Close" />
-      <aside className="fixed inset-y-0 right-0 z-50 w-full max-w-xl overflow-y-auto border-l border-zinc-200 bg-white shadow-2xl dark:border-zinc-800 dark:bg-zinc-900">
-        <div className="sticky top-0 z-10 flex items-start gap-3 border-b border-zinc-200 bg-white/95 px-6 py-4 backdrop-blur dark:border-zinc-800 dark:bg-zinc-900/95">
+      <Link href={closeHref} scroll={false} className="fixed inset-0 z-40 bg-zinc-950/30 backdrop-blur-sm" aria-label="Close" />
+      <aside className="fixed inset-y-0 right-0 z-50 w-full max-w-xl animate-toast overflow-y-auto border-l border-zinc-200 bg-white shadow-2xl dark:border-zinc-800 dark:bg-zinc-950">
+        <div className="sticky top-0 z-10 flex items-start gap-4 border-b border-zinc-200 bg-white/90 px-6 py-5 backdrop-blur-xl dark:border-zinc-800 dark:bg-zinc-950/90">
+          <Avatar name={company.name} size="lg" />
           <div className="min-w-0 flex-1">
             <p className="muted text-sm">{company.name}</p>
-            <h2 className="text-lg font-semibold">{job.title}</h2>
+            <h2 className="text-lg font-semibold leading-snug">{job.title}</h2>
             <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
               <StageSelect id={app.id} stage={app.stage} />
               <span className="muted">Applied {app.appliedAt.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })} via {app.source}</span>
@@ -164,9 +167,11 @@ export async function ApplicationPanel({ userId, userName, applicationId, closeH
             </Section>
           )}
 
-          <form action={deleteApplicationAction.bind(null, app.id)} className="border-t border-zinc-200 pt-4 dark:border-zinc-800">
-            <button className="text-sm text-rose-600 hover:underline">Delete this Application</button>
-          </form>
+          <div className="border-t border-zinc-200 pt-4 dark:border-zinc-800">
+            <ActionButton action={deleteApplicationAction.bind(null, app.id)} confirm="Click again to delete" success="Application deleted" className="btn-ghost btn-sm text-rose-600">
+              Delete this Application
+            </ActionButton>
+          </div>
         </div>
       </aside>
     </>
@@ -174,5 +179,5 @@ export async function ApplicationPanel({ userId, userName, applicationId, closeH
 }
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
-  return <section><h3 className="mb-2.5 text-xs font-semibold uppercase tracking-wide text-zinc-500">{title}</h3>{children}</section>;
+  return <section className="animate-in"><h3 className="mb-3 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">{title}</h3>{children}</section>;
 }

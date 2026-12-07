@@ -1,11 +1,16 @@
 import type { Metadata, Viewport } from "next";
+import { Inter } from "next/font/google";
 import { cookies } from "next/headers";
+import { ToastProvider } from "@/components/toast";
 import "./globals.css";
+
+const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" });
 
 export const metadata: Metadata = {
   title: { default: "Job Hunt", template: "%s · Job Hunt" },
   description: "Your job search in one place",
   manifest: "/manifest.webmanifest",
+  icons: { icon: "/icon.svg", apple: "/icon.svg" },
   appleWebApp: { capable: true, title: "Job Hunt", statusBarStyle: "default" },
 };
 
@@ -20,11 +25,13 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   // The theme lives in a cookie so the server renders the right class (no flash, survives hydration).
   const theme = (await cookies()).get("theme")?.value;
   return (
-    <html lang="en" className={theme === "dark" ? "dark" : undefined} suppressHydrationWarning>
+    <html lang="en" className={`${inter.variable} ${theme === "dark" ? "dark" : ""}`} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
-      <body>{children}</body>
+      <body>
+        <ToastProvider>{children}</ToastProvider>
+      </body>
     </html>
   );
 }

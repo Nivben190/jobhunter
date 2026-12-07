@@ -1,10 +1,14 @@
 import { and, desc, eq, gte, inArray, isNull } from "drizzle-orm";
 import Link from "next/link";
 import { getDb, schema } from "@/db";
+import type { Stage } from "@/db/schema";
+import { ActionButton } from "@/components/action-button";
 import { CopyButton } from "@/components/copy-button";
-import { IconAlert, IconMail, IconSpark, IconUndo } from "@/components/icons";
+import { IconAlert, IconCheck, IconClock, IconFlame, IconInbox, IconSpark, IconUndo } from "@/components/icons";
 import { JobCard } from "@/components/job-card";
-import { StageBadge, timeAgo } from "@/components/stage";
+import { STAGE_STYLE, StageBadge, timeAgo } from "@/components/stage";
+import { Avatar, EmptyState, Kpi, Section } from "@/components/ui";
+import { STAGE_LABEL } from "@/domain/stages";
 import { requireUser } from "@/server/auth";
 import { getGmailConnection } from "@/server/gmail";
 import { followUpDraft, pendingNudges } from "@/server/scheduler";
@@ -19,7 +23,7 @@ export default async function TodayPage() {
   const db = await getDb();
   const weekAgo = new Date(Date.now() - 7 * 86400_000);
 
-  const [picks, nudges, review, gmail, profile, alerts, recent, weekApps, weekSignals] = await Promise.all([
+  const [picks, nudges, review, gmail, profile, alerts, recent, apps, weekSignals, watched] = await Promise.all([
     dailyPicks(db, user.id),
     pendingNudges(db, user.id),
     needsReview(db, user.id),
@@ -27,136 +31,184 @@ export default async function TodayPage() {
     getProfile(db, user.id),
     db.select().from(schema.notifications).where(and(eq(schema.notifications.userId, user.id),
       inArray(schema.notifications.kind, ["interview", "offer", "recruiter_outreach", "hot_job"]), gte(schema.notifications.createdAt, weekAgo)))
-      .orderBy(desc(schema.notifications.createdAt)).limit(5),
+      .orderBy(desc(schema.notifications.createdAt)).limit(4),
     db.select().from(schema.activity).where(and(eq(schema.activity.userId, user.id), isNull(schema.activity.undoneAt)))
-      .orderBy(desc(schema.activity.createdAt)).limit(8),
-    db.select({ id: schema.applications.id }).from(schema.applications).where(and(eq(schema.applications.userId, user.id), gte(schema.applications.appliedAt, weekAgo))),
+      .orderBy(desc(schema.activity.createdAt)).limit(6),
+    db.select({ stage: schema.applications.stage, appliedAt: schema.applications.appliedAt }).from(schema.applications).where(eq(schema.applications.userId, user.id)),
     db.select({ kind: schema.signals.kind }).from(schema.signals).where(and(eq(schema.signals.userId, user.id), gte(schema.signals.occurredAt, weekAgo))),
+    db.select({ id: schema.watchedCompanies.id }).from(schema.watchedCompanies).where(eq(schema.watchedCompanies.userId, user.id)).limit(1),
   ]);
+
+  const weekApplied = apps.filter((a) => a.appliedAt >= weekAgo).length;
+  const active = apps.filter((a) => ["applied", "viewed", "interviewing", "offer"].includes(a.stage)).length;
+  const interviewing = apps.filter((a) => a.stage === "interviewing").length;
   const viewed = weekSignals.filter((s) => s.kind === "viewed").length;
-  const interviews = weekSignals.filter((s) => s.kind === "interview").length;
+  const pipeline = (["applied", "viewed", "interviewing", "offer"] as Stage[]).map((s) => ({ s, n: apps.filter((a) => a.stage === s).length }));
   const hour = Number(new Intl.DateTimeFormat("en-GB", { hour: "numeric", hourCycle: "h23", timeZone: user.timezone }).format(new Date()));
-  const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+  const greeting = hour < 5 ? "Working late" : hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+  const setup = [
+    { done: !!gmail, label: "Connect Gmail", hint: "Applications and replies track themselves", href: "/settings#connections" },
+    { done: !!profile?.cvText, label: "Add your CV & Search Profile", hint: "Powers Match Scores and Daily Picks", href: "/settings#profile" },
+    { done: watched.length > 0, label: "Watch a few companies", hint: "Fresh jobs straight from careers pages", href: "/jobs#watched" },
+  ];
+  const setupLeft = setup.filter((s) => !s.done).length;
 
   return (
     <div className="space-y-8">
-      <div>
-        <h1 className="h1">{greeting}, {user.name.split(" ")[0]}</h1>
+      <div className="animate-in">
+        <p className="muted text-sm">{new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: user.timezone })}</p>
+        <h1 className="h1 mt-1">{greeting}, {user.name.split(" ")[0]} 👋</h1>
         <p className="muted mt-1 text-sm">
-          This week: <b className="text-zinc-900 dark:text-zinc-100">{weekApps.length}</b> applied · <b className="text-zinc-900 dark:text-zinc-100">{viewed}</b> viewed · <b className="text-zinc-900 dark:text-zinc-100">{interviews}</b> interview{interviews === 1 ? "" : "s"}
+          {picks.length ? `${picks.length} fresh pick${picks.length === 1 ? "" : "s"} waiting` : "No new picks yet"}
+          {review.length ? ` · ${review.length} to review` : ""}{nudges.length ? ` · ${nudges.length} to follow up` : ""}
         </p>
       </div>
 
       {user.huntPaused && (
-        <div className="card flex items-center gap-3 border-green-200 bg-green-50 p-4 dark:border-green-900 dark:bg-green-950/40">
+        <div className="card flex flex-wrap items-center gap-3 border-emerald-200 bg-emerald-50/70 p-4 dark:border-emerald-900 dark:bg-emerald-500/10">
           <p className="flex-1 text-sm">Your hunt is paused — no picks, nudges or digests. Congratulations! 🎉</p>
-          <form action={setHuntPausedAction.bind(null, false)}><button className="btn-secondary btn-sm">Resume hunt</button></form>
+          <ActionButton action={setHuntPausedAction.bind(null, false)} success="Hunt resumed">Resume hunt</ActionButton>
         </div>
       )}
 
-      {(!gmail || !profile) && (
-        <div className="card p-5">
-          <h2 className="h2 mb-3">Finish setting up</h2>
-          <ul className="space-y-2 text-sm">
-            <li className="flex items-center gap-2">{gmail ? "✅" : "⬜"} <Link href="/settings#connections" className="hover:underline">Connect Gmail</Link> <span className="muted">— applications and replies get tracked automatically</span></li>
-            <li className="flex items-center gap-2">{profile ? "✅" : "⬜"} <Link href="/settings#profile" className="hover:underline">Fill in your Search Profile + CV</Link> <span className="muted">— powers Match Scores and Daily Picks</span></li>
-            <li className="flex items-center gap-2">⬜ <Link href="/jobs#watched" className="hover:underline">Watch a few companies</Link> <span className="muted">— jobs straight from their careers pages</span></li>
-          </ul>
-        </div>
-      )}
+      <div className="grid animate-in grid-cols-2 gap-3 lg:grid-cols-4">
+        <Kpi accent label="Active applications" value={active} hint={`${apps.length} tracked in total`} />
+        <Kpi label="Applied this week" value={weekApplied} hint="keep the momentum" />
+        <Kpi label="Viewed this week" value={viewed} hint="employers looking at you" />
+        <Kpi label="Interviewing" value={interviewing} hint={interviewing ? "prep sheets ready to generate" : "next step to unlock"} />
+      </div>
 
-      {alerts.length > 0 && (
-        <section className="space-y-2">
-          {alerts.map((a) => (
-            <Link key={a.id} href={a.url ?? "/"} className="card flex items-center gap-3 border-amber-200 bg-amber-50/60 p-3 hover:bg-amber-50 dark:border-amber-900/60 dark:bg-amber-950/30">
-              <IconAlert className="h-5 w-5 text-amber-600" />
-              <div className="min-w-0 flex-1"><p className="truncate text-sm font-medium">{a.title}</p>{a.body && <p className="muted truncate text-xs">{a.body}</p>}</div>
-              <span className="text-xs text-zinc-400">{timeAgo(a.createdAt)}</span>
-            </Link>
+      {apps.length > 0 && (
+        <Link href="/applications" className="card card-hover flex animate-in flex-wrap items-center gap-x-6 gap-y-2 px-5 py-3.5 text-sm">
+          <span className="font-medium">Pipeline</span>
+          {pipeline.map(({ s, n }) => (
+            <span key={s} className="flex items-center gap-2"><span className={`h-2.5 w-2.5 rounded-full ${STAGE_STYLE[s].dot}`} />{STAGE_LABEL[s]} <b className="tabular-nums">{n}</b></span>
           ))}
-        </section>
+          <span className="ml-auto text-accent-600 dark:text-accent-400">Open board →</span>
+        </Link>
       )}
 
-      {review.length > 0 && (
-        <section>
-          <h2 className="h2 mb-3 flex items-center gap-2">Needs Review <span className="rounded-full bg-amber-100 px-2 text-xs text-amber-800 dark:bg-amber-900/50 dark:text-amber-200">{review.length}</span></h2>
-          <div className="space-y-2">
-            {review.map((r) => (
-              <div key={r.id} className="card p-4">
-                <div className="flex items-start gap-3">
-                  <IconMail className="mt-0.5 h-4 w-4 text-zinc-400" />
-                  <div className="min-w-0 flex-1">
-                    <p className="text-sm font-medium">{r.companyName}{r.roleTitle ? ` · ${r.roleTitle}` : ""} — <span className="capitalize">{r.kind.replace("_", " ")}</span></p>
-                    <p className="muted text-xs">{r.summary} · {r.reviewReason}</p>
-                  </div>
-                </div>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  {r.candidateApps.map((a) => (
-                    <form key={a.id} action={resolveReviewAction.bind(null, r.id, a.id)}>
-                      <button className="btn-secondary btn-sm">It's {a.title} <StageBadge stage={a.stage} /></button>
-                    </form>
-                  ))}
-                  <form action={resolveReviewAction.bind(null, r.id, "new")}><button className="btn-ghost btn-sm">New Application</button></form>
-                  <form action={resolveReviewAction.bind(null, r.id, "dismiss")}><button className="btn-ghost btn-sm">Ignore</button></form>
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {!user.huntPaused && (
-        <section>
-          <div className="mb-3 flex items-baseline justify-between">
-            <h2 className="h2 flex items-center gap-2"><IconSpark className="h-4 w-4 text-accent-500" />Daily Picks</h2>
-            <Link href="/jobs" className="text-sm text-accent-600 hover:underline">All jobs →</Link>
-          </div>
-          {picks.length === 0 ? (
-            <div className="card muted p-8 text-center text-sm">
-              No picks yet. They appear once jobs arrive (LinkedIn alert emails, Watched Companies) and are scored against your Search Profile. Only matches of 60+ are shown.
+      {setupLeft > 0 && (
+        <div className="card animate-in p-5">
+          <div className="mb-3 flex items-center gap-3">
+            <h2 className="h2">Finish setting up</h2>
+            <span className="chip">{3 - setupLeft}/3 done</span>
+            <div className="ml-auto h-1.5 w-32 overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800">
+              <div className="h-full rounded-full bg-linear-to-r from-accent-500 to-violet-500" style={{ width: `${((3 - setupLeft) / 3) * 100}%` }} />
             </div>
-          ) : (
-            <div className="grid gap-3 sm:grid-cols-2">{picks.map((p) => <JobCard key={p.id} job={p} />)}</div>
+          </div>
+          <div className="grid gap-2 sm:grid-cols-3">
+            {setup.map((s) => (
+              <Link key={s.label} href={s.href} className={`flex items-start gap-3 rounded-xl border p-3 transition ${s.done ? "border-transparent bg-zinc-50 opacity-60 dark:bg-zinc-800/40" : "border-zinc-200 hover:border-accent-400 hover:bg-accent-50/40 dark:border-zinc-700 dark:hover:bg-accent-500/5"}`}>
+                <span className={`mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full ${s.done ? "bg-emerald-500 text-white" : "border-2 border-zinc-300 dark:border-zinc-600"}`}>{s.done && <IconCheck className="h-3 w-3" />}</span>
+                <span><span className="block text-sm font-medium">{s.label}</span><span className="muted block text-xs">{s.hint}</span></span>
+              </Link>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_380px]">
+        <div className="min-w-0 space-y-8">
+          {!user.huntPaused && (
+            <Section title="Daily Picks" icon={<IconSpark className="h-4 w-4" />} action={<Link href="/jobs" className="text-sm text-accent-600 hover:underline dark:text-accent-400">All jobs →</Link>}>
+              {picks.length === 0 ? (
+                <EmptyState icon={<IconSpark className="h-6 w-6" />} title="No picks yet"
+                  body="Picks appear once jobs arrive (LinkedIn via the extension, alert emails, Watched Companies) and score 60+ against your Search Profile."
+                  action={<Link href="/jobs" className="btn-secondary">Browse all jobs</Link>} />
+              ) : (
+                <div className="grid gap-3 xl:grid-cols-2">{picks.map((p) => <JobCard key={p.id} job={p} />)}</div>
+              )}
+            </Section>
           )}
-        </section>
-      )}
 
-      {nudges.length > 0 && !user.huntPaused && (
-        <section>
-          <h2 className="h2 mb-3">Follow up</h2>
-          <div className="space-y-2">
-            {nudges.map((n) => (
-              <div key={n.id} className="card flex flex-wrap items-center gap-3 p-3">
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-medium">{n.company} · {n.title}</p>
-                  <p className="muted text-xs">Applied {timeAgo(n.appliedAt)} · no reply since {timeAgo(n.lastSignalAt)}</p>
-                </div>
-                <CopyButton text={followUpDraft(n, user.name)} label="Copy follow-up" />
-                <form action={nudgeDoneAction.bind(null, n.id)}><button className="btn-ghost btn-sm">Sent ✓</button></form>
+          {recent.length > 0 && (
+            <Section title="Activity" icon={<IconClock className="h-4 w-4" />}>
+              <div className="card divide-y divide-zinc-100 dark:divide-zinc-800">
+                {recent.map((a) => (
+                  <div key={a.id} className="flex items-center gap-3 px-4 py-3 text-sm">
+                    <span className="h-2 w-2 shrink-0 rounded-full bg-accent-400" />
+                    <span className="min-w-0 flex-1 truncate">{a.description}</span>
+                    <span className="shrink-0 text-xs text-zinc-400">{timeAgo(a.createdAt)}</span>
+                    {a.undo.type !== "none" && (
+                      <ActionButton action={undoAction.bind(null, a.id)} success="Undone" className="btn-ghost btn-sm" title="Undo this automatic change">
+                        <IconUndo className="h-3.5 w-3.5" />Undo
+                      </ActionButton>
+                    )}
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
-        </section>
-      )}
+            </Section>
+          )}
+        </div>
 
-      {recent.length > 0 && (
-        <section>
-          <h2 className="h2 mb-3">Activity</h2>
-          <div className="card divide-y divide-zinc-100 dark:divide-zinc-800">
-            {recent.map((a) => (
-              <div key={a.id} className="flex items-center gap-3 px-4 py-2.5 text-sm">
-                <span className="flex-1">{a.description}</span>
-                <span className="text-xs text-zinc-400">{timeAgo(a.createdAt)}</span>
-                {a.undo.type !== "none" && (
-                  <form action={undoAction.bind(null, a.id)}>
-                    <button className="btn-ghost btn-sm" title="Undo"><IconUndo className="h-3.5 w-3.5" />Undo</button>
-                  </form>
-                )}
+        <aside className="space-y-8">
+          {alerts.length > 0 && (
+            <Section title="Alerts" icon={<IconFlame className="h-4 w-4" />}>
+              <div className="space-y-2">
+                {alerts.map((a) => (
+                  <Link key={a.id} href={a.url ?? "/"} className="card card-hover flex items-start gap-3 border-amber-200/80 bg-linear-to-br from-amber-50 to-white p-3.5 dark:border-amber-500/20 dark:from-amber-500/10 dark:to-transparent">
+                    <IconAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+                    <div className="min-w-0 flex-1"><p className="text-sm font-medium">{a.title}</p>{a.body && <p className="muted line-clamp-2 text-xs">{a.body}</p>}</div>
+                    <span className="shrink-0 text-[11px] text-zinc-400">{timeAgo(a.createdAt)}</span>
+                  </Link>
+                ))}
               </div>
-            ))}
-          </div>
-        </section>
-      )}
+            </Section>
+          )}
+
+          <Section title={<>Needs Review {review.length > 0 && <span className="ml-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-800 dark:bg-amber-500/20 dark:text-amber-200">{review.length}</span>}</>} icon={<IconInbox className="h-4 w-4" />}>
+            {review.length === 0 ? (
+              <div className="card muted flex items-center gap-3 p-4 text-sm"><IconCheck className="h-4 w-4 text-emerald-500" />Nothing to review — every email found its Application.</div>
+            ) : (
+              <div className="space-y-2">
+                {review.map((r) => (
+                  <div key={r.id} className="card p-4">
+                    <div className="flex items-start gap-3">
+                      <Avatar name={r.companyName} size="sm" />
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium">{r.companyName}{r.roleTitle ? ` · ${r.roleTitle}` : ""}</p>
+                        <p className="muted text-xs"><span className="capitalize">{r.kind.replace("_", " ")}</span> — {r.reviewReason}</p>
+                      </div>
+                    </div>
+                    <div className="mt-3 flex flex-wrap gap-1.5">
+                      {r.candidateApps.map((a) => (
+                        <ActionButton key={a.id} action={resolveReviewAction.bind(null, r.id, a.id)} success={`Linked to ${a.title}`}>
+                          {a.title} <StageBadge stage={a.stage} />
+                        </ActionButton>
+                      ))}
+                      <ActionButton action={resolveReviewAction.bind(null, r.id, "new")} success="New Application created" className="btn-ghost btn-sm">+ New</ActionButton>
+                      <ActionButton action={resolveReviewAction.bind(null, r.id, "dismiss")} success="Ignored" className="btn-ghost btn-sm">Ignore</ActionButton>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Section>
+
+          {nudges.length > 0 && !user.huntPaused && (
+            <Section title="Follow up" icon={<IconClock className="h-4 w-4" />}>
+              <div className="space-y-2">
+                {nudges.map((n) => (
+                  <div key={n.id} className="card p-3.5">
+                    <div className="flex items-center gap-3">
+                      <Avatar name={n.company} size="sm" />
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-medium">{n.company} · {n.title}</p>
+                        <p className="muted text-xs">Silent since {timeAgo(n.lastSignalAt)}</p>
+                      </div>
+                    </div>
+                    <div className="mt-2.5 flex gap-2">
+                      <CopyButton text={followUpDraft(n, user.name)} label="Copy follow-up" />
+                      <ActionButton action={nudgeDoneAction.bind(null, n.id)} success="Nice — clock restarted" className="btn-ghost btn-sm">Sent ✓</ActionButton>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </Section>
+          )}
+        </aside>
+      </div>
     </div>
   );
 }

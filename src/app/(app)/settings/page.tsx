@@ -4,6 +4,7 @@ import type { AlertKind, Channel } from "@/db/schema";
 import { ActionForm, Field, Submit } from "@/components/form";
 import { PasswordFields, ExtensionPair, PushEnable, TelegramLink, TwoFactorSetup } from "@/components/settings-widgets";
 import { timeAgo } from "@/components/stage";
+import { PageHeader } from "@/components/ui";
 import { requireUser } from "@/server/auth";
 import { aiConfigured, aiQuotaToday } from "@/server/ai";
 import { ALERT_KIND_LABEL, channelsFor } from "@/server/alerts";
@@ -42,8 +43,13 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   const bf = gmail?.data.backfill;
 
   return (
-    <div className="mx-auto max-w-3xl space-y-8">
-      <h1 className="h1">Settings</h1>
+    <div className="mx-auto max-w-3xl space-y-6">
+      <PageHeader title="Settings" subtitle="Your profile, connections, alerts and data" />
+      <nav className="sticky top-16 z-10 -mx-1 flex gap-1 overflow-x-auto rounded-2xl border border-zinc-200/70 bg-white/80 p-1 text-sm shadow-card backdrop-blur-xl dark:border-zinc-800 dark:bg-zinc-900/80">
+        {[["profile", "Search Profile"], ["connections", "Connections"], ["alerts", "Alerts"], ["security", "Security"], ["data", "Your data"], ...(user.isAdmin ? [["admin", "Invites"]] : [])].map(([id, label]) => (
+          <a key={id} href={`#${id}`} className="shrink-0 rounded-xl px-3 py-1.5 text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-white">{label}</a>
+        ))}
+      </nav>
 
       {sp.welcome && <Note tone="ok">Welcome! Start by connecting Gmail and filling in your Search Profile.</Note>}
       {sp.verified === "1" && <Note tone="ok">Email verified.</Note>}
@@ -210,10 +216,10 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
 
 function Card({ id, title, desc, children }: { id: string; title: string; desc?: string; children: React.ReactNode }) {
   return (
-    <section id={id} className="card scroll-mt-20 p-5">
-      <h2 className="h2">{title}</h2>
+    <section id={id} className="card animate-in scroll-mt-32 p-6">
+      <h2 className="text-lg font-semibold tracking-tight">{title}</h2>
       {desc && <p className="muted mt-0.5 text-sm">{desc}</p>}
-      <div className="mt-4 space-y-4">{children}</div>
+      <div className="mt-5 space-y-4">{children}</div>
     </section>
   );
 }
@@ -228,8 +234,8 @@ function Row({ title, desc, children }: { title: string; desc: string; children?
 }
 
 function Note({ tone, children }: { tone: "ok" | "error" | "warn"; children: React.ReactNode }) {
-  const c = { ok: "bg-emerald-50 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300", error: "bg-rose-50 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300", warn: "bg-amber-50 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300" }[tone];
-  return <div className={`rounded-lg px-4 py-3 text-sm ${c}`}>{children}</div>;
+  const c = { ok: "bg-emerald-50 text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-300", error: "bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300", warn: "bg-amber-50 text-amber-800 dark:bg-amber-500/10 dark:text-amber-300" }[tone];
+  return <div className={`animate-in rounded-2xl px-4 py-3 text-sm ${c}`}>{children}</div>;
 }
 
 export const dynamic = "force-dynamic";
