@@ -75,6 +75,23 @@ export async function syncPortal(db: Db, userId: string, b: z.infer<typeof Porta
   return { recorded };
 }
 
+export const JobsBody = z.object({
+  items: z.array(z.object({
+    companyName: z.string().min(1).max(120), title: z.string().min(1).max(200), location: z.string().nullish(),
+    url: z.string().nullish(), externalId: z.string().nullish(),
+  })).max(300),
+});
+
+/** LinkedIn recommended jobs → Jobs (never Applications); they get Match Scores and compete for Daily Picks. */
+export async function syncJobs(db: Db, userId: string, b: z.infer<typeof JobsBody>) {
+  let added = 0;
+  for (const j of b.items) {
+    const { created } = await upsertJob(db, userId, { companyName: j.companyName, title: j.title, location: j.location ?? null, url: j.url ?? null, source: "linkedin", externalId: j.externalId ?? null });
+    if (created) added++;
+  }
+  return { added };
+}
+
 export const ConnectionsBody = z.object({
   items: z.array(z.object({ name: z.string().min(1), title: z.string().nullish(), company: z.string().nullish(), linkedinUrl: z.string().nullish() })).max(5000),
 });

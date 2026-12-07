@@ -1,33 +1,38 @@
-// MyGreenhouse dashboard: lists every application made through Greenhouse with an Active / Inactive state.
-// "Inactive" without a rejection email is a silent rejection (CONTEXT.md: Applicant Portal).
+// MyGreenhouse (/applications). Left list = links to /applications/<id>, pieces: [logo letter?, title, company, "Applied · 7 hours ago"].
+// Tabs "Active (n)" / "Inactive (n)". Inactive without a rejection email = silent rejection (CONTEXT.md: Applicant Portal).
 (async () => {
-  const ready = await JH.waitFor(() => /active|inactive|applied/i.test(document.body.innerText) && document.querySelectorAll("a, li, article").length > 5);
-  if (!ready) return JH.send({ type: "portal", portal: "mygreenhouse", items: [] });
-  await JH.sleep(1500);
-  await JH.scrollToBottom(3);
+  if (!location.pathname.startsWith("/applications")) {
+    if (location.pathname === "/" || location.pathname.startsWith("/dashboard")) location.href = "https://my.greenhouse.io/applications";
+    return;
+  }
+  const portal = "mygreenhouse";
+  const ok = await JH.waitFor(() => document.querySelector('a[href^="/applications/"]') || /Active \(0\)/.test(document.body.innerText), 15000);
+  if (!ok) return JH.send({ type: "portal", portal, items: [] });
+
+  const read = () => {
+    const out = new Map();
+    for (const a of document.querySelectorAll('a[href^="/applications/"]')) {
+      const p = JH.parts(a).filter((t) => t.length > 1); // drop the single-letter logo placeholder
+      const applied = p.find((t) => /^applied/i.test(t)) || "";
+      const [roleTitle, companyName] = p.filter((t) => t !== applied);
+      if (roleTitle && companyName) out.set(a.getAttribute("href"), { roleTitle, companyName, applied, url: `https://my.greenhouse.io${a.getAttribute("href")}` });
+    }
+    return [...out.values()];
+  };
+  const tab = (name) => [...document.querySelectorAll("button, [role=tab], a")].find((b) => new RegExp(`^${name}\\s*\\(\\d+\\)`, "i").test(b.innerText.trim()));
+  const count = (name) => Number((tab(name)?.innerText.match(/\((\d+)\)/) || [])[1] || 0);
 
   const items = [];
-  const seen = new Set();
-  // Cards: the smallest elements that contain both a status word and an "Applied" date or job link.
-  const candidates = [...document.querySelectorAll("li, article, [class*='card' i], [class*='application' i]")]
-    .filter((el) => /\b(active|inactive)\b/i.test(el.innerText) && el.innerText.length < 600)
-    .filter((el, _, all) => !all.some((o) => o !== el && el.contains(o)));
-  for (const card of candidates) {
-    const lines = JH.lines(card);
-    const statusLine = lines.find((l) => /^(active|inactive)\b/i.test(l)) || lines.find((l) => /\b(active|inactive)\b/i.test(l)) || "";
-    const content = lines.filter((l) => l !== statusLine && !/^applied|^submitted|view (job|application)|withdraw/i.test(l));
-    const roleTitle = content[0];
-    const companyName = content[1];
-    if (!roleTitle || !companyName) continue;
-    const key = `${companyName}|${roleTitle}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    const appliedLine = lines.find((l) => /^(applied|submitted)/i.test(l)) || "";
-    const appliedAt = Date.parse(appliedLine.replace(/^(applied|submitted)( on)?:?/i, "").trim());
-    const link = card.querySelector("a[href]");
-    const base = { companyName, roleTitle, url: link ? link.href : null };
-    items.push({ ...base, kind: "applied", occurredAt: Number.isNaN(appliedAt) ? null : new Date(appliedAt).toISOString() });
-    if (/inactive/i.test(statusLine)) items.push({ ...base, kind: "rejected" });
+  const active = read();
+  for (const x of active) items.push({ companyName: x.companyName, roleTitle: x.roleTitle, url: x.url, kind: "applied", occurredAt: JH.relativeToIso(x.applied) });
+
+  if (count("Inactive") > 0) {
+    tab("Inactive").click(); // switches the list view only; changes nothing on your account
+    await JH.sleep(2500);
+    for (const x of read()) {
+      items.push({ companyName: x.companyName, roleTitle: x.roleTitle, url: x.url, kind: "applied", occurredAt: JH.relativeToIso(x.applied) });
+      items.push({ companyName: x.companyName, roleTitle: x.roleTitle, url: x.url, kind: "rejected", summary: "Marked inactive in MyGreenhouse (silent rejection)" });
+    }
   }
-  await JH.send({ type: "portal", portal: "mygreenhouse", items });
+  await JH.send({ type: "portal", portal, items });
 })();

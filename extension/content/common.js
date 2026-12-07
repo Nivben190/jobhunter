@@ -1,5 +1,5 @@
-// Helpers shared by the portal readers. Page layouts change; every reader is defensive and
-// prefers visible text over class names, which LinkedIn obfuscates.
+// Helpers shared by the portal readers. Page layouts change; readers rely on URLs and visible text order,
+// never on LinkedIn's obfuscated class names.
 
 window.JH = {
   sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
@@ -15,17 +15,38 @@ window.JH = {
     return null;
   },
 
-  lines(el) {
-    return (el.innerText || "").split("\n").map((s) => s.trim()).filter(Boolean);
+  /** Visible text pieces of an element, in order (each text node separately). */
+  parts(el) {
+    const out = [];
+    const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    let n;
+    while ((n = w.nextNode())) {
+      const t = n.textContent.replace(/\s+/g, " ").trim();
+      if (t) out.push(t);
+    }
+    return out;
   },
 
-  /** "3d ago" / "2 weeks ago" / "Applied 5h ago" -> ISO date (approximate). */
+  /** Climb from a link to the smallest ancestor that holds at least `min` text pieces. */
+  cardOf(a, min = 3) {
+    let el = a;
+    for (let i = 0; i < 6 && el.parentElement && JH.parts(el).length < min; i++) el = el.parentElement;
+    return el;
+  },
+
+  /** "(Verified job)" duplicates and other badges are not part of the title. */
+  cleanTitle: (t) => (t || "").replace(/\s*\(Verified job\)\s*$/i, "").trim(),
+
+  /** LinkedIn job id from /jobs/view/<id> or ?currentJobId=<id> */
+  jobId: (href) => ((href || "").match(/(?:\/jobs\/view\/|currentJobId=)(\d+)/) || [])[1] || null,
+
+  /** "3d ago" / "2 weeks ago" / "Applied 5h ago" / trailing "9h" -> ISO date (approximate). */
   relativeToIso(text) {
-    const m = (text || "").match(/(\d+)\s*(m|min|h|hr|d|day|w|wk|week|mo|month|y|yr|year)s?\b/i);
+    const m = (text || "").match(/(\d+)\s*(mo|months?|m|min|minutes?|h|hr|hours?|d|days?|w|wk|weeks?|y|yr|years?)\b/i);
     if (!m) return null;
     const n = Number(m[1]);
-    const unit = m[2].toLowerCase();
-    const ms = unit.startsWith("mo") ? 30 * 864e5 : unit.startsWith("m") ? 6e4 : unit.startsWith("h") ? 36e5 : unit.startsWith("d") ? 864e5 : unit.startsWith("w") ? 7 * 864e5 : 365 * 864e5;
+    const u = m[2].toLowerCase();
+    const ms = u.startsWith("mo") ? 30 * 864e5 : u.startsWith("mi") || u === "m" ? 6e4 : u.startsWith("h") ? 36e5 : u.startsWith("d") ? 864e5 : u.startsWith("w") ? 7 * 864e5 : 365 * 864e5;
     return new Date(Date.now() - n * ms).toISOString();
   },
 

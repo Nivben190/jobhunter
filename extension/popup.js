@@ -45,6 +45,10 @@ async function init() {
   $("log").innerHTML = log.map((l) => `<li>${l.replace(/</g, "&lt;")}</li>`).join("") || "<li>Nothing yet</li>";
 
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (tab?.url && appUrl && tab.url.startsWith(appUrl)) {
+    $("jobInfo").textContent = "This is your dashboard. Open a job page to track it.";
+    return;
+  }
   let job = null;
   try {
     const [{ result }] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: extractJob });

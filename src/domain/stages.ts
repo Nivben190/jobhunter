@@ -41,7 +41,8 @@ export function applySignal(current: StageState, kind: SignalKind): SignalOutcom
   const revert = (): SignalOutcome => (wasGhosted ? { type: "change", stage: effective, stageBeforeGhosted: null } : { type: "noop" });
 
   if (CLOSED.includes(effective)) {
-    if (target === null || target === effective) return { type: "noop" };
+    // Late "applied"/"viewed" news (e.g. LinkedIn "viewed" after a rejection email) can't reopen anything.
+    if (target === null || target === effective || target === "applied" || target === "viewed") return { type: "noop" };
     return { type: "review", reason: `Application is ${STAGE_LABEL[effective]}, but a "${kind}" email arrived` };
   }
   if (target === null) return revert();

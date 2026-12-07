@@ -2,10 +2,13 @@
 // Read-only: it only reads pages in your own logged-in browser and sends what it finds to YOUR dashboard.
 // It never clicks, applies, messages or crawls (ADR 0001).
 
+// Real page locations (checked 2026-12-07): LinkedIn moved "Applied jobs" into the Job tracker.
 const SYNC_PAGES = {
-  linkedin_applied: "https://www.linkedin.com/my-items/saved-jobs/?cardType=APPLIED",
-  linkedin_notifications: "https://www.linkedin.com/notifications/",
-  mygreenhouse: "https://my.greenhouse.io/",
+  linkedin_applied: "https://www.linkedin.com/jobs-tracker/?stage=applied",
+  linkedin_interview: "https://www.linkedin.com/jobs-tracker/?stage=interview",
+  linkedin_notifications: "https://www.linkedin.com/notifications/?filter=jobs_all",
+  linkedin_jobs: "https://www.linkedin.com/jobs/",
+  mygreenhouse: "https://my.greenhouse.io/applications",
 };
 const CONNECTIONS_PAGE = "https://www.linkedin.com/mynetwork/invite-connect/connections/";
 
@@ -61,10 +64,16 @@ chrome.alarms.onAlarm.addListener(async (a) => {
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   (async () => {
     try {
+      const label = `${msg.portal ?? msg.type}${msg.note ? ` (${msg.note})` : ""}`;
       if (msg.type === "portal") {
-        if (!msg.items.length) { await log(`${msg.portal}: nothing found on page`); return reply({ ok: true, recorded: 0 }); }
+        if (!msg.items.length) { await log(`${label}: nothing new on page`); return reply({ ok: true, recorded: 0 }); }
         const r = await api("portal", { portal: msg.portal, items: msg.items });
-        await log(`${msg.portal}: ${msg.items.length} seen, ${r.recorded} new`);
+        await log(`${label}: ${msg.items.length} seen, ${r.recorded} new`);
+        reply({ ok: true, ...r });
+      } else if (msg.type === "jobs") {
+        if (!msg.items.length) { await log("recommended jobs: none found on page"); return reply({ ok: true }); }
+        const r = await api("jobs", { items: msg.items });
+        await log(`recommended jobs: ${msg.items.length} seen, ${r.added} new`);
         reply({ ok: true, ...r });
       } else if (msg.type === "connections") {
         const r = await api("connections", { items: msg.items });
@@ -90,7 +99,8 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       await log(`error: ${e.message}`);
       reply({ ok: false, error: e.message });
     } finally {
-      if (sender.tab && autoTabs.delete(sender.tab.id)) chrome.tabs.remove(sender.tab.id).catch(() => {});
+      // keepTab: the page will send a second message (e.g. notifications sends jobs, then signals).
+      if (sender.tab && !msg.keepTab && autoTabs.delete(sender.tab.id)) chrome.tabs.remove(sender.tab.id).catch(() => {});
     }
   })();
   return true; // async reply

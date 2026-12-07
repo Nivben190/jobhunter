@@ -47,6 +47,25 @@ describe("extension API", () => {
     expect((await listApplications(db, userId)).find((a) => a.company === "Lemonade")?.stage).toBe("rejected");
   });
 
+  it("LinkedIn recommended jobs become Jobs (deduped), never Applications", async () => {
+    const { syncJobs } = await import("./extension");
+    const items = [
+      { companyName: "Classiq", title: "Software Tech Lead", location: "Tel Aviv-Yafo (Hybrid)", url: "https://www.linkedin.com/jobs/view/1/", externalId: "1" },
+      { companyName: "MCE Systems", title: "Team Lead – Platform & Backend", location: "Tel Aviv District, Israel (Hybrid)", externalId: "2" },
+    ];
+    expect((await syncJobs(db, userId, { items })).added).toBe(2);
+    expect((await syncJobs(db, userId, { items })).added).toBe(0);
+    expect((await listApplications(db, userId)).some((a) => a.company === "Classiq")).toBe(false);
+  });
+
+  it("LinkedIn Job tracker interview stage moves the Application to Interviewing", async () => {
+    await syncPortal(db, userId, { portal: "linkedin_applied", items: [
+      { companyName: "Legit Security", roleTitle: "Software Eng Team Lead", kind: "applied" },
+      { companyName: "Legit Security", roleTitle: "Software Eng Team Lead", kind: "interview" },
+    ] });
+    expect((await listApplications(db, userId)).find((a) => a.company === "Legit Security")?.stage).toBe("interviewing");
+  });
+
   it("LinkedIn connections become Contacts that light up 'You know N people here'", async () => {
     await syncConnections(db, userId, { items: [
       { name: "Dana Levi", title: "Engineering Manager", company: "Wix", linkedinUrl: "https://www.linkedin.com/in/dana" },

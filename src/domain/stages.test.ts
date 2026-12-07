@@ -26,6 +26,11 @@ describe("applySignal", () => {
     expect(applySignal({ stage: "hired", stageBeforeGhosted: null }, "rejected")).toMatchObject({ type: "review" });
   });
 
+  it("records late viewed/applied news on closed Applications without review", () => {
+    expect(applySignal({ stage: "rejected", stageBeforeGhosted: null }, "viewed")).toEqual({ type: "noop" });
+    expect(applySignal({ stage: "rejected", stageBeforeGhosted: null }, "applied")).toEqual({ type: "noop" });
+  });
+
   it("treats a duplicate rejection as a noop", () => {
     expect(applySignal({ stage: "rejected", stageBeforeGhosted: null }, "rejected")).toEqual({ type: "noop" });
   });

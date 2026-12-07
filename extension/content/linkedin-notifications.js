@@ -1,23 +1,41 @@
-// LinkedIn notifications: only job-hunt items are sent (application viewed / recruiter interest).
-// Social notifications (likes, posts, birthdays) are ignored and never leave the browser.
+// LinkedIn notifications, Jobs filter (/notifications/?filter=jobs_all). Only job-hunt items leave the browser.
+// Observed wordings:
+//   "Your application was viewed for {role} at {company} 5h"
+//   "Your resume was downloaded for the {role} job at {company} 9h"
+//   "A hiring manager thinks you're qualified and would like you to apply for a job at {company}: {role}. 3d"
+//   "{role} at {company} and 5 other recommendations for you. View jobs"
+//   "Help {person} hire for ..."  -> ignored
 (async () => {
-  const list = await JH.waitFor(() => document.querySelector("main"));
-  if (!list) return;
-  await JH.sleep(2500);
+  if (!location.search.includes("filter=jobs")) return;
+  const ok = await JH.waitFor(() => document.querySelector('main a[href*="/jobs/"]'), 15000);
+  if (!ok) return JH.send({ type: "portal", portal: "linkedin_notifications", items: [] });
+  await JH.scrollToBottom(2);
+
+  const seen = new Set();
   const items = [];
-  for (const el of document.querySelectorAll("main article, main section > div > div")) {
-    const text = (el.innerText || "").replace(/\s+/g, " ").trim();
-    if (!text || text.length > 600) continue;
-    let m = text.match(/(?:hiring team at|recruiter at|someone at)\s+(.+?)\s+(?:viewed|downloaded) your (?:application|resume)/i)
-      || text.match(/your application (?:to|for) (.+?) (?:at|was viewed by) (.+?)(?:\.|$)/i);
-    if (/viewed your application|downloaded your resume|application was viewed/i.test(text) && m) {
-      const company = m.length === 3 ? m[2] : m[1];
-      const role = m.length === 3 ? m[1] : null;
-      items.push({ companyName: company.trim(), roleTitle: role, kind: "viewed", occurredAt: JH.relativeToIso(text), summary: text.slice(0, 160) });
-      continue;
+  const jobs = [];
+  for (const a of document.querySelectorAll('main a[href*="/jobs/view/"], main a[href*="/jobs/search"]')) {
+    let el = a;
+    for (let i = 0; i < 10 && el && (el.innerText || "").trim().length < 40; i++) el = el.parentElement;
+    if (!el || seen.has(el)) continue;
+    seen.add(el);
+    const raw = el.innerText.replace(/\s+/g, " ").trim();
+    const when = JH.relativeToIso((raw.match(/\s(\d+\s*(?:mo|m|h|d|w|y))\s*$/) || [])[1]);
+    const text = raw.replace(/\s*(Share job)?\s*\d+\s*(mo|m|h|d|w|y)\s*$/i, "").trim();
+    const id = JH.jobId(a.href);
+    const url = id ? `https://www.linkedin.com/jobs/view/${id}/` : null;
+    let m;
+    if ((m = text.match(/^Your application was viewed for (.+?) at (.+)$/i))) {
+      items.push({ kind: "viewed", roleTitle: m[1], companyName: m[2], occurredAt: when, url, externalId: id, summary: "Application viewed (LinkedIn)" });
+    } else if ((m = text.match(/^Your resume was downloaded for the (.+?) job at (.+)$/i))) {
+      items.push({ kind: "viewed", roleTitle: m[1], companyName: m[2], occurredAt: when, url, externalId: id, summary: "Resume downloaded (LinkedIn)" });
+    } else if ((m = text.match(/would like you to apply for a job at (.+?):\s*(.+?)\.?$/i))) {
+      items.push({ kind: "recruiter_outreach", companyName: m[1], roleTitle: m[2], occurredAt: when, url, externalId: id, summary: "A hiring manager invited you to apply (LinkedIn)" });
+      jobs.push({ companyName: m[1], title: m[2], url, externalId: id });
+    } else if ((m = text.match(/^(.+?) at (.+?) and \d+ other recommendations/i))) {
+      jobs.push({ companyName: m[2], title: m[1], url: null, externalId: null });
     }
-    m = text.match(/^(.+?) (?:from|at) (.+?) (?:viewed your profile|is interested in you|wants to connect).*?(?:recruit|talent|hiring)/i);
-    if (m) items.push({ companyName: m[2].trim(), roleTitle: null, kind: "recruiter_outreach", occurredAt: JH.relativeToIso(text), summary: text.slice(0, 160) });
   }
+  if (jobs.length) await JH.send({ type: "jobs", items: jobs, keepTab: true });
   await JH.send({ type: "portal", portal: "linkedin_notifications", items });
 })();
