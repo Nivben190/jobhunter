@@ -17,7 +17,12 @@ async function health(db: Db) {
   };
   try {
     if (process.env.GEMINI_API_KEY) out.models = await availableModels(process.env.GEMINI_API_KEY);
-    out.ai =(await ai({ system: "Reply with exactly: OK", prompt: "ping", fast: true })).trim().slice(0, 20);
+    out.ai = (await ai({ system: "Reply with exactly: OK", prompt: "ping", fast: true })).trim().slice(0, 20);
+    // Same shape of call the email reader makes (structured JSON output).
+    const { extractFromEmail } = await import("@/server/extract");
+    const x = await extractFromEmail({ from: "no-reply@aidoc.com", subject: "Aidoc | Thank you for your interest in the Backend Tech Lead role", receivedAt: new Date(),
+      body: "Thank you for applying to the Backend Tech Lead role at Aidoc. After reviewing your application, we've decided not to continue with the process at this stage." });
+    out.aiStructured = x.signals.map((s) => `${s.kind}:${s.companyName}:${s.roleTitle}`).join(", ") || `isJobRelated=${x.isJobRelated}`;
   } catch (e) {
     out.ai = `error: ${e instanceof Error ? e.message.slice(0, 200) : e}`;
   }
