@@ -1,0 +1,51 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <style>
+    body { font: 13px system-ui, sans-serif; width: 320px; margin: 0; color: #18181b; }
+    header { display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-bottom: 1px solid #e4e4e7; font-weight: 600; }
+    header span { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; background: #4f46e5; color: #fff; }
+    main { padding: 14px; display: grid; gap: 10px; }
+    input { width: 100%; box-sizing: border-box; padding: 7px 9px; border: 1px solid #d4d4d8; border-radius: 7px; font: inherit; }
+    button { padding: 8px 10px; border-radius: 7px; border: 1px solid #d4d4d8; background: #fff; font: inherit; font-weight: 500; cursor: pointer; }
+    button.primary { background: #4f46e5; border-color: #4f46e5; color: #fff; }
+    button:disabled { opacity: .5; cursor: default; }
+    .row { display: flex; gap: 8px; } .row > * { flex: 1; }
+    .muted { color: #71717a; font-size: 12px; }
+    .card { border: 1px solid #e4e4e7; border-radius: 9px; padding: 10px; }
+    .msg { font-size: 12px; } .err { color: #be123c; } .ok { color: #047857; }
+    ul { margin: 0; padding-left: 16px; max-height: 110px; overflow: auto; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <header><span>J</span>Job Hunt</header>
+  <main>
+    <section id="pair" hidden>
+      <p class="muted">Pair with your dashboard: Settings → Connections → Chrome extension → Get pairing code.</p>
+      <input id="appUrl" placeholder="https://your-app.vercel.app" />
+      <input id="code" placeholder="Pairing code" style="margin-top:8px;text-transform:uppercase" />
+      <button id="pairBtn" class="primary" style="margin-top:8px;width:100%">Pair</button>
+    </section>
+    <div id="msg" class="msg"></div>
+
+    <section id="paired" hidden>
+      <div class="card" id="jobCard">
+        <div id="jobInfo" class="muted">Looking for a job on this page…</div>
+        <div class="row" style="margin-top:8px">
+          <button id="saveBtn" disabled>Save job</button>
+          <button id="appliedBtn" class="primary" disabled>I applied</button>
+        </div>
+      </div>
+      <div class="row">
+        <button id="syncBtn">Sync portals now</button>
+        <button id="connBtn" title="Reads your LinkedIn connections (for referrals)">Sync connections</button>
+      </div>
+      <div><p class="muted" style="margin:0 0 4px">Recent activity</p><ul id="log" class="muted"></ul></div>
+      <p class="muted">Read-only: this extension never clicks, applies or messages anyone. <a href="#" id="unpair">Unpair</a> · <a href="#" id="open">Open dashboard</a></p>
+    </section>
+  </main>
+  <script src="popup.js"></script>
+</body>
+</html>

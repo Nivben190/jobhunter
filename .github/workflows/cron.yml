@@ -1,0 +1,17 @@
+# Vercel Hobby crons run at most once a day (ADR 0002), so the every-2-hours work is triggered from here.
+name: job-hunt-frequent
+on:
+  schedule:
+    - cron: "15 */2 * * *"
+  workflow_dispatch: {}
+
+jobs:
+  frequent:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Run frequent tasks (mail fallback, Backfill, Watched Companies, scoring)
+        run: |
+          curl -fsS --max-time 320 \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
+            "${{ secrets.APP_URL }}/api/cron/frequent"

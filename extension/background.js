@@ -1,0 +1,97 @@
+// Job Hunt Tracker — background service worker.
+// Read-only: it only reads pages in your own logged-in browser and sends what it finds to YOUR dashboard.
+// It never clicks, applies, messages or crawls (ADR 0001).
+
+const SYNC_PAGES = {
+  linkedin_applied: "https://www.linkedin.com/my-items/saved-jobs/?cardType=APPLIED",
+  linkedin_notifications: "https://www.linkedin.com/notifications/",
+  mygreenhouse: "https://my.greenhouse.io/",
+};
+const CONNECTIONS_PAGE = "https://www.linkedin.com/mynetwork/invite-connect/connections/";
+
+async function config() {
+  return chrome.storage.local.get(["appUrl", "token", "lastSync", "lastConnectionsSync", "log"]);
+}
+
+async function api(path, body) {
+  const { appUrl, token } = await config();
+  if (!appUrl || !token) throw new Error("Not paired");
+  const res = await fetch(`${appUrl}/api/extension/${path}`, {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+    body: JSON.stringify(body),
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(json.error || `HTTP ${res.status}`);
+  return json;
+}
+
+async function log(line) {
+  const { log: prev = [] } = await config();
+  await chrome.storage.local.set({ log: [`${new Date().toLocaleString()} — ${line}`, ...prev].slice(0, 20) });
+}
+
+// Tabs we opened for a background sync; closed once their content script reports.
+const autoTabs = new Set();
+
+async function openForSync(url) {
+  const tab = await chrome.tabs.create({ url, active: false });
+  autoTabs.add(tab.id);
+  // Safety net: never leave a tab open longer than 90s.
+  setTimeout(() => { if (autoTabs.delete(tab.id)) chrome.tabs.remove(tab.id).catch(() => {}); }, 90_000);
+}
+
+async function syncAll({ includeConnections = false } = {}) {
+  const { token } = await config();
+  if (!token) return;
+  for (const url of Object.values(SYNC_PAGES)) await openForSync(url);
+  if (includeConnections) await openForSync(CONNECTIONS_PAGE);
+  await chrome.storage.local.set({ lastSync: Date.now(), ...(includeConnections ? { lastConnectionsSync: Date.now() } : {}) });
+}
+
+chrome.runtime.onInstalled.addListener(() => chrome.alarms.create("daily-sync", { periodInMinutes: 24 * 60, delayInMinutes: 5 }));
+chrome.runtime.onStartup.addListener(() => chrome.alarms.create("daily-sync", { periodInMinutes: 24 * 60, delayInMinutes: 5 }));
+
+chrome.alarms.onAlarm.addListener(async (a) => {
+  if (a.name !== "daily-sync") return;
+  const { lastConnectionsSync = 0 } = await config();
+  await syncAll({ includeConnections: Date.now() - lastConnectionsSync > 7 * 86400_000 }); // connections weekly
+});
+
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  (async () => {
+    try {
+      if (msg.type === "portal") {
+        if (!msg.items.length) { await log(`${msg.portal}: nothing found on page`); return reply({ ok: true, recorded: 0 }); }
+        const r = await api("portal", { portal: msg.portal, items: msg.items });
+        await log(`${msg.portal}: ${msg.items.length} seen, ${r.recorded} new`);
+        reply({ ok: true, ...r });
+      } else if (msg.type === "connections") {
+        const r = await api("connections", { items: msg.items });
+        await log(`connections: ${msg.items.length} seen, ${r.added} new`);
+        reply({ ok: true, ...r });
+      } else if (msg.type === "track") {
+        reply({ ok: true, ...(await api("track", msg.job)) });
+      } else if (msg.type === "sync-now") {
+        await syncAll({ includeConnections: !!msg.connections });
+        reply({ ok: true });
+      } else if (msg.type === "pair") {
+        const res = await fetch(`${msg.appUrl}/api/extension/pair`, {
+          method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: msg.code, label: "Chrome" }),
+        });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(json.error || `HTTP ${res.status}`);
+        await chrome.storage.local.set({ appUrl: msg.appUrl, token: json.token });
+        reply({ ok: true });
+      } else {
+        reply({ ok: false, error: "unknown message" });
+      }
+    } catch (e) {
+      await log(`error: ${e.message}`);
+      reply({ ok: false, error: e.message });
+    } finally {
+      if (sender.tab && autoTabs.delete(sender.tab.id)) chrome.tabs.remove(sender.tab.id).catch(() => {});
+    }
+  })();
+  return true; // async reply
+});

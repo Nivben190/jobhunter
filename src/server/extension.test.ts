@@ -1,0 +1,59 @@
+import { beforeAll, describe, expect, it } from "vitest";
+import { eq } from "drizzle-orm";
+import { getDb, schema, type Db } from "@/db";
+import { issueToken } from "./auth";
+import { extensionUser, pairExtension, syncConnections, syncPortal, trackJob } from "./extension";
+import { listApplications } from "./tracking";
+import { annotateJobs } from "./scoring";
+
+process.env.PGLITE_DIR = "memory";
+
+let db: Db;
+let userId: string;
+
+beforeAll(async () => {
+  db = await getDb();
+  const [u] = await db.insert(schema.users).values({ email: "ext@example.com", name: "Ext", passwordHash: "x" }).returning();
+  userId = u.id;
+});
+
+describe("extension API", () => {
+  it("pairs with a one-time code and authenticates with the token", async () => {
+    await issueToken(userId, "extension_pairing", 10, "ABCD2345");
+    const token = await pairExtension("abcd2345", "Chrome");
+    expect(token).toBeTruthy();
+    expect(await pairExtension("ABCD2345", "Chrome")).toBeNull(); // single use
+    const auth = await extensionUser(new Request("http://x", { headers: { authorization: `Bearer ${token}` } }));
+    expect(auth?.userId).toBe(userId);
+    expect(await extensionUser(new Request("http://x", { headers: { authorization: "Bearer nope" } }))).toBeNull();
+  });
+
+  it("Track this job: save, then 'I applied' creates the Application on the same Job", async () => {
+    const job = { companyName: "Wix", title: "Senior Backend Engineer", url: "https://careers.wix.com/x", source: "extension" as const, applied: false };
+    const saved = await trackJob(db, userId, job);
+    expect(saved.applicationId).toBeNull();
+    const applied = await trackJob(db, userId, { ...job, applied: true });
+    expect(applied.jobId).toBe(saved.jobId);
+    expect((await listApplications(db, userId)).find((a) => a.company === "Wix")?.stage).toBe("applied");
+  });
+
+  it("MyGreenhouse inactive = silent rejection; repeated snapshots don't duplicate Signals", async () => {
+    const snapshot = { portal: "mygreenhouse" as const, items: [
+      { companyName: "Lemonade", roleTitle: "Platform Engineer", kind: "applied" as const },
+      { companyName: "Lemonade", roleTitle: "Platform Engineer", kind: "rejected" as const },
+    ] };
+    expect((await syncPortal(db, userId, snapshot)).recorded).toBe(2);
+    expect((await syncPortal(db, userId, snapshot)).recorded).toBe(0);
+    expect((await listApplications(db, userId)).find((a) => a.company === "Lemonade")?.stage).toBe("rejected");
+  });
+
+  it("LinkedIn connections become Contacts that light up 'You know N people here'", async () => {
+    await syncConnections(db, userId, { items: [
+      { name: "Dana Levi", title: "Engineering Manager", company: "Wix", linkedinUrl: "https://www.linkedin.com/in/dana" },
+      { name: "No Company", title: "Freelancer", company: null },
+    ] });
+    const [wix] = await db.select().from(schema.companies).where(eq(schema.companies.normalizedName, "wix"));
+    const [row] = await annotateJobs(db, userId, [{ companyId: wix.id }]);
+    expect(row.contactCount).toBe(1);
+  });
+});
