@@ -56,10 +56,12 @@ class GeminiProvider implements AiProvider {
     const auto = configured ? null : await availableModels(this.apiKey, retried);
     const primary = configured || (req.fast ? auto!.lite : auto!.flash);
     const fallback = auto ? (req.fast ? auto.flash : auto.lite) : null;
-    const attempts = [primary, primary, ...(fallback && fallback !== primary ? [fallback] : [])];
+    // Alternate models with growing pauses (2s, 4s, 6s): a 503 spike usually passes within seconds, and the two models rarely spike together.
+    const other = fallback && fallback !== primary ? fallback : primary;
+    const attempts = [primary, other, primary, other];
     let last: AiUnavailable | null = null;
     for (let i = 0; i < attempts.length; i++) {
-      if (i > 0) await new Promise((r) => setTimeout(r, 1500 * i));
+      if (i > 0) await new Promise((r) => setTimeout(r, 2000 * i));
       try {
         return await this.call(attempts[i], req);
       } catch (e) {

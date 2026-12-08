@@ -11,6 +11,7 @@ import { createInvite, destroySession, issueToken, requireAdmin, requireUser } f
 import { detectBoard, guessBoard, syncWatchedCompany } from "@/server/boards";
 import { disconnectGmail, runBackfill, syncNewMail } from "@/server/gmail";
 import { generatePrepSheet, scheduleInterview } from "@/server/prep";
+import { AiUnavailable } from "@/server/ai";
 import { getApplyKit } from "@/server/apply-kit";
 import { alertHotMatches, scorePendingJobs } from "@/server/scoring";
 import type { ApplicantInfo, ApplyKit } from "@/db/schema";
@@ -55,6 +56,11 @@ export async function applyKitAction(jobId: string, refresh = false): Promise<{ 
   try {
     return { kit: await getApplyKit(db, user.id, jobId, { refresh }) };
   } catch (e) {
+    if (e instanceof AiUnavailable && e.retryable) {
+      return { error: /quota/i.test(e.message)
+        ? "Today's free AI quota is used up. Apply Kits work again tomorrow."
+        : "Gemini (free tier) is overloaded right now. These spikes usually pass within a minute — try again shortly." };
+    }
     return { error: e instanceof Error ? e.message : "Couldn't write the Apply Kit" };
   }
 }

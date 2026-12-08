@@ -42,7 +42,12 @@ export function ApplyKitDialog({ jobId, title, company, onClose }: { jobId: stri
         </div>
         <div className="space-y-6 overflow-y-auto p-5">
           {!kit && pending && <p className="muted flex items-center gap-2 text-sm"><Spinner /> Writing a cover letter and answers from your CV and this job…</p>}
-          {error && <p className="rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-700 dark:bg-rose-500/10 dark:text-rose-300">{error}</p>}
+          {error && !pending && (
+            <div className="flex flex-wrap items-center gap-3 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-700 dark:bg-rose-500/10 dark:text-rose-300">
+              <span className="min-w-0 flex-1">{error}</span>
+              <button className="btn-secondary btn-sm" onClick={() => load(!!kit)}>Try again</button>
+            </div>
+          )}
           {kit && (
             <>
               <Block title="Cover letter" copy={kit.coverLetter}><p className="whitespace-pre-wrap">{kit.coverLetter}</p></Block>
