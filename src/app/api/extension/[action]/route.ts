@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import {
-  ConnectionsBody, extensionUser, JobDetailBody, syncJobDetail, JobsBody, pairExtension, PortalBody, syncConnections, syncJobs, syncPortal, TrackBody, trackJob, unauthorized,
+  ConnectionsBody, extensionUser, JobDetailBody, jobsMissingDetails, syncJobDetail, JobsBody, pairExtension, PortalBody, syncConnections, syncJobs, syncPortal, TrackBody, trackJob, unauthorized,
 } from "@/server/extension";
 
 export const maxDuration = 120;
@@ -22,6 +22,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ act
 
   try {
     if (action === "ping") return NextResponse.json({ ok: true });
+    if (action === "missing-details") return NextResponse.json(await jobsMissingDetails(auth.db, auth.userId));
     if (action === "track") return NextResponse.json(await trackJob(auth.db, auth.userId, TrackBody.parse(json)));
     if (action === "portal") return NextResponse.json(await syncPortal(auth.db, auth.userId, PortalBody.parse(json)));
     if (action === "job-detail") return NextResponse.json(await syncJobDetail(auth.db, auth.userId, JobDetailBody.parse(json)));

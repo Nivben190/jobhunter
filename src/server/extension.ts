@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq, gte, isNotNull, isNull, notInArray, or } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import type { Db } from "@/db";
@@ -111,6 +111,26 @@ export async function syncJobDetail(db: Db, userId: string, b: z.infer<typeof Jo
     workplace: b.workplace ?? null, description: b.description ?? null, closed: b.closed,
   });
   return { jobId: job.id, created, closed: b.closed };
+}
+
+/**
+ * LinkedIn Jobs we only know from a list card (no posting date or description), newest first.
+ * The extension opens a few of these pages a day, slowly, so cards can show "Posted X" and scores see the requirements.
+ */
+export async function jobsMissingDetails(db: Db, userId: string, limit = 40) {
+  const { jobs, jobSources, applications } = schema;
+  const applied = db.select({ id: applications.jobId }).from(applications).where(eq(applications.userId, userId));
+  const rows = await db
+    .select({ externalId: jobSources.externalId })
+    .from(jobs).innerJoin(jobSources, eq(jobSources.jobId, jobs.id))
+    .where(and(
+      eq(jobs.userId, userId), isNull(jobs.closedAt), isNull(jobs.dismissedAt), notInArray(jobs.id, applied),
+      eq(jobSources.source, "linkedin"), isNotNull(jobSources.externalId),
+      or(isNull(jobs.postedAt), isNull(jobs.description)),
+      gte(jobs.firstSeenAt, new Date(Date.now() - 30 * 86400_000)),
+    ))
+    .orderBy(desc(jobs.firstSeenAt)).limit(limit);
+  return { items: rows.filter((r) => /^\d+$/.test(r.externalId ?? "")).map((r) => ({ externalId: r.externalId!, url: `https://www.linkedin.com/jobs/view/${r.externalId}/` })) };
 }
 
 export const ConnectionsBody = z.object({

@@ -1,6 +1,7 @@
 // Job Hunt Tracker — background service worker.
 // Read-only: it only reads pages in your own logged-in browser and sends what it finds to YOUR dashboard.
-// It never clicks, applies, messages or crawls (ADR 0001).
+// It never clicks, applies or messages (ADR 0001). The only pages it opens on its own are the daily sync pages
+// and, slowly, the LinkedIn pages of jobs already on your dashboard that lack a posting date/description.
 
 // Real page locations (checked 2026-12-07): LinkedIn moved "Applied jobs" into the Job tracker.
 const SYNC_PAGES = {
@@ -49,13 +50,46 @@ async function syncAll({ includeConnections = false } = {}) {
   if (!token) return;
   for (const url of Object.values(SYNC_PAGES)) await openForSync(url);
   if (includeConnections) await openForSync(CONNECTIONS_PAGE);
+  await queueMissingDetails();
   await chrome.storage.local.set({ lastSync: Date.now(), ...(includeConnections ? { lastConnectionsSync: Date.now() } : {}) });
+}
+
+// ---------- Job details: open a few known job pages a day, one at a time, so cards get "Posted X" ----------
+const DETAIL_DAILY_CAP = 25;
+const DETAIL_EVERY_MIN = 0.75; // one page per ~45s
+const DETAIL_RETRY_MS = 7 * 86400_000; // a page we already tried isn't opened again for a week
+
+async function queueMissingDetails() {
+  const { token } = await config();
+  if (!token) return;
+  const { items = [] } = await api("missing-details", {}).catch(() => ({}));
+  const { detailTried = {}, detailQueue = [] } = await chrome.storage.local.get(["detailTried", "detailQueue"]);
+  const now = Date.now();
+  for (const k of Object.keys(detailTried)) if (now - detailTried[k] > DETAIL_RETRY_MS) delete detailTried[k];
+  const queue = [...new Set([...detailQueue, ...items.map((i) => i.externalId).filter((id) => !detailTried[id])])];
+  await chrome.storage.local.set({ detailQueue: queue, detailTried });
+  if (queue.length) {
+    chrome.alarms.create("job-details", { periodInMinutes: DETAIL_EVERY_MIN, delayInMinutes: DETAIL_EVERY_MIN });
+    await log(`job details: ${queue.length} job page(s) to read, one every ~45s (max ${DETAIL_DAILY_CAP}/day)`);
+  }
+}
+
+async function openNextDetail() {
+  const today = new Date().toDateString();
+  const { detailQueue = [], detailTried = {}, detailDay, detailCount = 0 } = await chrome.storage.local.get(["detailQueue", "detailTried", "detailDay", "detailCount"]);
+  const count = detailDay === today ? detailCount : 0;
+  if (!detailQueue.length || count >= DETAIL_DAILY_CAP) return chrome.alarms.clear("job-details");
+  const [id, ...rest] = detailQueue;
+  detailTried[id] = Date.now();
+  await chrome.storage.local.set({ detailQueue: rest, detailTried, detailDay: today, detailCount: count + 1 });
+  await openForSync(`https://www.linkedin.com/jobs/view/${id}/`);
 }
 
 chrome.runtime.onInstalled.addListener(() => chrome.alarms.create("daily-sync", { periodInMinutes: 24 * 60, delayInMinutes: 5 }));
 chrome.runtime.onStartup.addListener(() => chrome.alarms.create("daily-sync", { periodInMinutes: 24 * 60, delayInMinutes: 5 }));
 
 chrome.alarms.onAlarm.addListener(async (a) => {
+  if (a.name === "job-details") return openNextDetail();
   if (a.name !== "daily-sync") return;
   const { lastConnectionsSync = 0 } = await config();
   await syncAll({ includeConnections: Date.now() - lastConnectionsSync > 7 * 86400_000 }); // connections weekly
@@ -75,6 +109,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         const r = await api("jobs", { items: msg.items });
         await log(`recommended jobs: ${msg.items.length} seen, ${r.added} new`);
         reply({ ok: true, ...r });
+        await queueMissingDetails();
       } else if (msg.type === "job-detail") {
         const r = await api("job-detail", msg.job);
         await log(`job page: ${msg.job.companyName} · ${msg.job.title}${msg.job.closed ? " — closed, hidden" : ""}${msg.job.applicants != null ? ` · ${msg.job.applicants} applicants` : ""}${r.created ? " (new)" : ""}`);

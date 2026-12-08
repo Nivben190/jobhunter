@@ -90,6 +90,20 @@ describe("extension API", () => {
     expect(j.applicants).toBe(41);
   });
 
+  it("lists LinkedIn Jobs known only from a list card, until their job page fills in the posting date", async () => {
+    const { syncJobs, syncJobDetail, jobsMissingDetails } = await import("./extension");
+    await syncJobs(db, userId, { items: [{ companyName: "SOURCIX", title: "Full Stack Engineer", location: "Tel Aviv District", externalId: "4400000001" }] });
+    let { items } = await jobsMissingDetails(db, userId);
+    expect(items.map((i) => i.externalId)).toContain("4400000001");
+    expect(items.find((i) => i.externalId === "4400000001")?.url).toBe("https://www.linkedin.com/jobs/view/4400000001/");
+    await syncJobDetail(db, userId, {
+      companyName: "SOURCIX", title: "Full Stack Engineer", externalId: "4400000001", closed: false,
+      postedAt: new Date(Date.now() - 90 * 86400_000).toISOString(), description: "React, Node.js", applicants: 75,
+    });
+    ({ items } = await jobsMissingDetails(db, userId));
+    expect(items.map((i) => i.externalId)).not.toContain("4400000001");
+  });
+
   it("LinkedIn connections become Contacts that light up 'You know N people here'", async () => {
     await syncConnections(db, userId, { items: [
       { name: "Dana Levi", title: "Engineering Manager", company: "Wix", linkedinUrl: "https://www.linkedin.com/in/dana" },
