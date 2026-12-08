@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Job Hunt Tracker",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Read-only companion for your Job Hunt dashboard: syncs LinkedIn Job tracker, job notifications, recommended jobs, connections and MyGreenhouse, and tracks any job page in one click.",
   "permissions": ["storage", "alarms", "tabs", "scripting", "activeTab"],
   "host_permissions": [

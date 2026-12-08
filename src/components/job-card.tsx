@@ -40,11 +40,9 @@ export function JobCard({ job, highlight = false }: { job: JobCardData; highligh
         </div>
         <ScoreBadge score={job.score} />
       </div>
-      {(job.postedAt || job.applicants != null || job.workplace) && (
-        <p className="muted -mt-1 flex flex-wrap gap-x-2 text-xs">
-          {job.postedAt && <span>Posted {timeAgo(job.postedAt)}</span>}
-          {job.applicants != null && <span>· {job.applicants} applicant{job.applicants === 1 ? "" : "s"}</span>}
-          {job.workplace && <span>· {job.workplace}</span>}
+      {(job.applicants != null || job.workplace) && (
+        <p className="muted -mt-1 text-xs">
+          {[job.applicants != null && `${job.applicants} applicant${job.applicants === 1 ? "" : "s"}`, job.workplace].filter(Boolean).join(" · ")}
         </p>
       )}
       {!!job.skills?.length && (
@@ -61,7 +59,9 @@ export function JobCard({ job, highlight = false }: { job: JobCardData; highligh
         )}
         {job.recentlyRejected && <span className="rounded-full bg-rose-50 px-2 py-0.5 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300">Rejected you recently</span>}
         {job.source && <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-zinc-600 capitalize dark:bg-zinc-800 dark:text-zinc-400">{DIRECT.has(job.source) ? "Careers page" : job.source}</span>}
-        <span className="ml-auto text-zinc-400" title="When it reached your dashboard">found {timeAgo(job.firstSeenAt)}</span>
+        {job.postedAt
+          ? <span className="ml-auto text-zinc-500" title={`Found ${timeAgo(job.firstSeenAt)}`}>Posted {timeAgo(job.postedAt)}</span>
+          : <span className="ml-auto text-zinc-400" title="Posting date unknown until you open the job on LinkedIn">found {timeAgo(job.firstSeenAt)}</span>}
       </div>
       {asking ? (
         <div className="flex animate-in items-center gap-2 rounded-xl bg-accent-50 p-2 text-sm dark:bg-accent-500/10">

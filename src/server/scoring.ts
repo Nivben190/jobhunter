@@ -96,6 +96,7 @@ export async function dailyPicks(db: Db, userId: string, limit = PICKS_COUNT) {
     .select({
       id: jobs.id, title: jobs.title, location: jobs.location, url: jobs.url, score: jobs.matchScore, reason: jobs.matchReason,
       firstSeenAt: jobs.firstSeenAt, savedAt: jobs.savedAt, companyId: companies.id, company: companies.name,
+      postedAt: jobs.postedAt, applicants: jobs.applicants, workplace: jobs.workplace,
     })
     .from(jobs).innerJoin(companies, eq(companies.id, jobs.companyId))
     .where(and(

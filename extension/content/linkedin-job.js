@@ -1,6 +1,6 @@
 // A LinkedIn job page you open yourself (/jobs/view/<id>). Passive: nothing is opened or clicked for you.
 // Observed layout (2026-12): [company, title, "Location · 1 day ago · 26 applicants", flags (On-site, Full-time,
-// "No longer accepting applications"…), …, "About the job", <requirements text>, …]
+// "No longer" / "Not currently accepting applications"…), …, "About the job", <requirements text>, …]
 (() => {
   let lastId = null;
 
@@ -38,7 +38,7 @@
       applicants: applicants ? Number(applicants.replace(/,/g, "")) : null,
       workplace: (head.match(/^(Remote|Hybrid|On-site)$/m) || [])[1] || null,
       description,
-      closed: /no longer accepting applications/i.test(head),
+      closed: /(no longer|not currently) accepting applications/i.test(head),
     };
     if (title && companyName) JH.send({ type: "job-detail", job: detail });
   }

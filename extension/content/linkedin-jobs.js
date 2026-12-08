@@ -22,7 +22,7 @@
     byId.set(id, {
       title, companyName, location, url: `https://www.linkedin.com/jobs/view/${id}/`, externalId: id,
       postedAt: JH.relativeToIso(postedText),
-      closed: rest.some((t) => /no longer accepting applications/i.test(t)) || undefined,
+      closed: rest.some((t) => /(no longer|not currently) accepting applications/i.test(t)) || undefined,
     });
   }
   await JH.send({ type: "jobs", items: [...byId.values()] });
