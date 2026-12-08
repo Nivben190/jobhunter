@@ -66,12 +66,24 @@ _Avoid_: Fit, relevance, rank
 The top 10 Jobs by Match Score from the last 24–48 hours that the User hasn't applied to or dismissed.
 _Avoid_: Top jobs, recommendations (when meaning the curated list), feed
 
+**Hot Match**:
+A newly found Job, from any Source, whose Match Score is at or above the User's threshold (default 85). It sends one Alert, once; a big sync sends the best three and one summary.
+_Avoid_: Hot job, top match
+
+**Job Search**:
+A LinkedIn or MyGreenhouse search page (saved by the User, or built from their target titles) that the extension reads every 3 hours to find new Jobs.
+_Avoid_: Saved search, query, feed
+
+**Weekly Goal**:
+How many Applications the User aims to send per week; progress shows on Today and in the Morning Digest.
+_Avoid_: Target, quota
+
 **Dismissed Job**:
 A Job the User has rejected from Daily Picks; it never reappears.
 _Avoid_: Hidden, ignored, skipped
 
 **Watched Company**:
-A Company whose public careers board the system checks regularly for new Jobs, which then compete for Daily Picks.
+A Company whose public careers board (Greenhouse, Lever, Ashby, Comeet, Workable, SmartRecruiters or Recruitee) the system checks regularly for new Jobs, which then compete for Daily Picks.
 _Avoid_: Followed company, favorite, target company
 
 ### Sources
@@ -83,6 +95,16 @@ _Avoid_: Channel, integration, provider
 **Applicant Portal**:
 A candidate-side page that shows the User's own applications and is only readable inside their logged-in browser — e.g. LinkedIn's Applied Jobs, MyGreenhouse.
 _Avoid_: Dashboard (reserved for this app's own), account page
+
+### Applying
+
+**Apply Kit**:
+AI-written material for applying to one Job: a tailored cover letter, a two-line pitch, why-you-fit bullets, honest gaps and ready answers to common form questions. Written once per Job and Search Profile version.
+_Avoid_: Cover letter generator, template
+
+**Fill**:
+The extension's button on a company application form that types the User's contact details and Apply Kit cover letter into empty fields. The User always reviews and submits; when the page confirms, the Application is tracked automatically.
+_Avoid_: Auto-apply, autofill (when meaning submission)
 
 ### Email intake
 
@@ -131,7 +153,7 @@ _Avoid_: Stats, analytics, reports
 ### Alerts
 
 **Alert**:
-An immediate message for something that needs the User's action now: interview invite, offer, direct recruiter outreach, or a Job scoring 90+ at a Watched Company.
+An immediate message for something that needs the User's action now: interview invite, offer, direct recruiter outreach, or a Hot Match.
 _Avoid_: Notification (too generic), ping
 
 **Morning Digest**:

@@ -8,7 +8,7 @@ export const metadata = { title: "Insights" };
 
 const pct = (x: number) => `${Math.round(x * 100)}%`;
 const SOURCE_LABEL: Record<string, string> = {
-  linkedin: "LinkedIn", email: "Direct (company email)", greenhouse: "Greenhouse", lever: "Lever", ashby: "Ashby", comeet: "Comeet", extension: "Extension", manual: "Added manually",
+  linkedin: "LinkedIn", email: "Direct (company email)", greenhouse: "Greenhouse", lever: "Lever", ashby: "Ashby", comeet: "Comeet", workable: "Workable", smartrecruiters: "SmartRecruiters", recruitee: "Recruitee", extension: "Extension", manual: "Added manually",
 };
 
 export default async function InsightsPage() {

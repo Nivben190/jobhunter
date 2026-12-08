@@ -15,7 +15,7 @@ export const DEFAULT_CHANNELS: Record<AlertKind, Channel[]> = {
 };
 
 export const ALERT_KIND_LABEL: Record<AlertKind, string> = {
-  interview: "Interview invites", offer: "Offers", recruiter_outreach: "Recruiter outreach", hot_job: "90+ match at a Watched Company",
+  interview: "Interview invites", offer: "Offers", recruiter_outreach: "Recruiter outreach", hot_job: "Hot matches (any source, at or above your threshold)",
   digest: "Morning Digest", nudge: "Follow-up Nudges", stage_change: "Other Stage changes",
 };
 

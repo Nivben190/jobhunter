@@ -6,7 +6,7 @@ import { channelsFor, notify } from "./alerts";
 import { button, emailLayout, appUrl, sendEmail } from "./email";
 import { getGmailConnection, runBackfill, startWatch, syncNewMail } from "./gmail";
 import { syncWatchedCompany } from "./boards";
-import { dailyPicks, HOT_JOB_SCORE, scorePendingJobs } from "./scoring";
+import { alertHotMatches, dailyPicks, scorePendingJobs } from "./scoring";
 import { autoChangeStage, needsReview } from "./tracking";
 import { sendTelegramToUser } from "./telegram";
 import { escapeMd } from "./alerts";
@@ -33,14 +33,13 @@ export async function runFrequent(db: Db): Promise<Log> {
     try {
       const gmail = await getGmailConnection(db, u.id);
       const n = gmail ? await syncNewMail(db, u.id) : 0;
-      let fresh: string[] = [];
-      let watchedCount = 0, scored = 0;
+      let fresh = 0, watchedCount = 0, scored = 0;
       if (!u.huntPaused) {
         const watched = await db.select().from(schema.watchedCompanies).where(eq(schema.watchedCompanies.userId, u.id));
         watchedCount = watched.length;
         for (const w of watched) {
           if (Date.now() > userDeadline - 30_000) break;
-          fresh.push(...(await syncWatchedCompany(db, u.id, w.id)).newJobIds);
+          fresh += (await syncWatchedCompany(db, u.id, w.id)).newJobIds.length;
         }
         scored = (await scorePendingJobs(db, u.id, 3, userDeadline - 20_000)).scored;
       }
@@ -49,15 +48,10 @@ export async function runFrequent(db: Db): Promise<Log> {
       const bf = gmail && left > 15_000 ? await runBackfill(db, u.id, 200, left) : { processed: 0, done: !!gmail?.data.backfill?.done };
       log.push(`${u.email}: mail +${n}, backfill ${bf.processed}${bf.done ? " (done)" : ""}`);
       if (u.huntPaused) continue;
-      fresh = [...new Set(fresh)];
+      // Hot Match Alerts cover every Source, not just Watched Companies.
+      const alerted = await alertHotMatches(db, u.id);
       const watchedLen = watchedCount;
-      if (fresh.length) {
-        const hot = await db.select({ id: jobs.id, title: jobs.title, score: jobs.matchScore, company: companies.name, reason: jobs.matchReason })
-          .from(jobs).innerJoin(companies, eq(companies.id, jobs.companyId))
-          .where(and(inArray(jobs.id, fresh), gte(jobs.matchScore, HOT_JOB_SCORE)));
-        for (const h of hot) await notify(db, u.id, { kind: "hot_job", title: `${h.score} match: ${h.company} · ${h.title}`, body: h.reason, url: `/jobs?open=${h.id}` });
-      }
-      log.push(`${u.email}: boards ${watchedLen}, new jobs ${fresh.length}, scored ${scored}`);
+      log.push(`${u.email}: boards ${watchedLen}, new jobs ${fresh}, scored ${scored}, hot alerts ${alerted}`);
     } catch (e) {
       log.push(`${u.email}: ERROR ${e instanceof Error ? e.message : e}`);
     }
@@ -124,10 +118,14 @@ export async function sendDigest(db: Db, userId: string) {
   const nudges = await pendingNudges(db, userId);
   const review = await needsReview(db, userId);
   if (!picks.length && !changes.length && !nudges.length && !review.length) return;
+  const weekApplied = (await db.select({ id: applications.id }).from(applications)
+    .where(and(eq(applications.userId, userId), gte(applications.appliedAt, new Date(Date.now() - 7 * 86400_000))))).length;
+  const goalLine = `This week: ${weekApplied}/${u.weeklyGoal} applications${weekApplied >= u.weeklyGoal ? " — goal reached!" : ""}`;
 
   if (ch.includes("email")) {
     const li = (s: string) => `<li style="margin:4px 0">${s}</li>`;
     const html = emailLayout(`Good morning, ${u.name}`, [
+      `<p style="color:#4f46e5;font-weight:600">${goalLine}</p>`,
       picks.length ? `<h3>Daily Picks</h3><ul>${picks.map((p) => li(`<b>${p.score}</b> · ${p.company} — ${p.url ? `<a href="${p.url}">${p.title}</a>` : p.title}<br><span style="color:#71717a">${p.reason ?? ""}</span>`)).join("")}</ul>` : "",
       changes.length ? `<h3>Overnight</h3><ul>${changes.map((c) => li(c.description)).join("")}</ul>` : "",
       nudges.length ? `<h3>Follow up</h3><ul>${nudges.map((n) => li(`${n.company} · ${n.title}`)).join("")}</ul>` : "",
@@ -139,6 +137,7 @@ export async function sendDigest(db: Db, userId: string) {
   if (ch.includes("telegram")) {
     const lines = [
       `*Good morning, ${escapeMd(u.name)}*`,
+      escapeMd(goalLine),
       picks.length ? `\n*Daily Picks*\n${picks.slice(0, 5).map((p) => `${p.score} · ${escapeMd(`${p.company} — ${p.title}`)}`).join("\n")}` : "",
       changes.length ? `\n*Overnight*\n${changes.slice(0, 8).map((c) => escapeMd(`• ${c.description}`)).join("\n")}` : "",
       nudges.length ? `\n*Follow up*\n${nudges.slice(0, 5).map((n) => escapeMd(`• ${n.company} · ${n.title}`)).join("\n")}` : "",

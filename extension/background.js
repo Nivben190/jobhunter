@@ -1,7 +1,8 @@
 // Job Hunt Tracker — background service worker.
-// Read-only: it only reads pages in your own logged-in browser and sends what it finds to YOUR dashboard.
-// It never clicks, applies or messages (ADR 0001). The only pages it opens on its own are the daily sync pages
+// It reads pages in your own logged-in browser and sends what it finds to YOUR dashboard. It never clicks, applies,
+// submits or messages (ADR 0001). The pages it opens on its own: the daily sync pages, your job searches every 3 hours,
 // and, slowly, the LinkedIn pages of jobs already on your dashboard that lack a posting date/description.
+// On application forms it types your details in only when you press "Fill"; you submit, then it tracks the Application.
 
 // Real page locations (checked 2026-12-07): LinkedIn moved "Applied jobs" into the Job tracker.
 const SYNC_PAGES = {
@@ -58,6 +59,19 @@ async function syncAll({ includeConnections = false } = {}) {
 const DETAIL_DAILY_CAP = 100;
 const DETAIL_EVERY_MIN = 0.5; // one page per 30s (Chrome's shortest alarm)
 const DETAIL_RETRY_MS = 7 * 86400_000; // a page we already tried isn't opened again for a week
+const SEARCH_EVERY_MIN = 180; // your job searches (Settings → Search Profile), read every 3 hours
+
+/** Queue your job-search pages; they're opened one at a time by the same 30s alarm, ahead of job details. */
+async function queueSearches() {
+  const { token } = await config();
+  if (!token) return;
+  const { urls = [] } = await api("search-pages", {}).catch(() => ({}));
+  if (!urls.length) return;
+  const { searchQueue = [] } = await chrome.storage.local.get("searchQueue");
+  await chrome.storage.local.set({ searchQueue: [...new Set([...searchQueue, ...urls])] });
+  chrome.alarms.create("job-details", { periodInMinutes: DETAIL_EVERY_MIN, delayInMinutes: DETAIL_EVERY_MIN });
+  await log(`job searches: reading ${urls.length} search page(s), one every 30s`);
+}
 
 async function queueMissingDetails() {
   const { token } = await config();
@@ -75,6 +89,12 @@ async function queueMissingDetails() {
 }
 
 async function openNextDetail() {
+  const { searchQueue = [] } = await chrome.storage.local.get("searchQueue");
+  if (searchQueue.length) {
+    const [url, ...rest] = searchQueue;
+    await chrome.storage.local.set({ searchQueue: rest });
+    return openForSync(url);
+  }
   const today = new Date().toDateString();
   const { detailQueue = [], detailTried = {}, detailDay, detailCount = 0 } = await chrome.storage.local.get(["detailQueue", "detailTried", "detailDay", "detailCount"]);
   const count = detailDay === today ? detailCount : 0;
@@ -85,11 +105,16 @@ async function openNextDetail() {
   await openForSync(`https://www.linkedin.com/jobs/view/${id}/`);
 }
 
-chrome.runtime.onInstalled.addListener(() => chrome.alarms.create("daily-sync", { periodInMinutes: 24 * 60, delayInMinutes: 5 }));
-chrome.runtime.onStartup.addListener(() => chrome.alarms.create("daily-sync", { periodInMinutes: 24 * 60, delayInMinutes: 5 }));
+function scheduleAlarms() {
+  chrome.alarms.create("daily-sync", { periodInMinutes: 24 * 60, delayInMinutes: 5 });
+  chrome.alarms.create("job-searches", { periodInMinutes: SEARCH_EVERY_MIN, delayInMinutes: 2 });
+}
+chrome.runtime.onInstalled.addListener(scheduleAlarms);
+chrome.runtime.onStartup.addListener(scheduleAlarms);
 
 chrome.alarms.onAlarm.addListener(async (a) => {
   if (a.name === "job-details") return openNextDetail();
+  if (a.name === "job-searches") return queueSearches();
   if (a.name !== "daily-sync") return;
   const { lastConnectionsSync = 0 } = await config();
   await syncAll({ includeConnections: Date.now() - lastConnectionsSync > 7 * 86400_000 }); // connections weekly
@@ -105,10 +130,10 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         await log(`${label}: ${msg.items.length} seen, ${r.recorded} new`);
         reply({ ok: true, ...r });
       } else if (msg.type === "jobs") {
-        const what = msg.source === "greenhouse" ? "MyGreenhouse search" : "recommended jobs";
+        const what = msg.source === "greenhouse" ? "MyGreenhouse search" : msg.label === "search" ? "LinkedIn search" : msg.label === "collection" ? "LinkedIn collection" : "recommended jobs";
         if (!msg.items.length) { await log(`${what}: none found on page`); return reply({ ok: true }); }
         const r = await api("jobs", { source: msg.source ?? "linkedin", items: msg.items });
-        await log(`${what}: ${msg.items.length} seen, ${r.added} new`);
+        await log(`${what}: ${msg.items.length} seen, ${r.added} new${r.hot ? `, ${r.hot} hot match alert(s)` : ""}`);
         reply({ ok: true, ...r });
         await queueMissingDetails();
       } else if (msg.type === "job-detail") {
@@ -120,7 +145,11 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         await log(`connections: ${msg.items.length} seen, ${r.added} new`);
         reply({ ok: true, ...r });
       } else if (msg.type === "track") {
-        reply({ ok: true, ...(await api("track", msg.job)) });
+        const r = await api("track", msg.job);
+        if (msg.job.detected) await log(`application submitted: ${msg.job.companyName} · ${msg.job.title} — tracked`);
+        reply({ ok: true, ...r });
+      } else if (msg.type === "apply-kit") {
+        reply({ ok: true, ...(await api("apply-kit", msg.job)) });
       } else if (msg.type === "sync-now") {
         await syncAll({ includeConnections: !!msg.connections });
         reply({ ok: true });

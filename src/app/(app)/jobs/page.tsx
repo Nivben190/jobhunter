@@ -68,9 +68,9 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
         <JobsExplorer jobs={explorerJobs} highlight={open} />
       </div>
 
-      <Section title="Watched Companies" className="scroll-mt-24" action={<span className="muted text-xs">Greenhouse · Lever · Ashby · Comeet</span>}>
+      <Section title="Watched Companies" className="scroll-mt-24" action={<span className="muted text-xs">Greenhouse · Lever · Ashby · Comeet · Workable · SmartRecruiters · Recruitee</span>}>
         <div id="watched" className="card mb-4 p-5">
-          <p className="muted mb-3 text-sm">Checked every few hours. New jobs scoring 90+ trigger an instant Alert.</p>
+          <p className="muted mb-3 text-sm">Checked every few hours. A new job from any source at or above your Hot Match score (Settings → Alerts) sends an instant Alert.</p>
           <ActionForm action={addWatchedAction} className="flex flex-wrap items-start gap-2" resetOnOk>
             <input name="name" placeholder="Company name (e.g. Wix)" className="input w-56" />
             <input name="input" placeholder="…or paste its careers page URL" className="input min-w-64 flex-1" />

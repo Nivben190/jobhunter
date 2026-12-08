@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import {
-  ConnectionsBody, extensionUser, JobDetailBody, jobsMissingDetails, syncJobDetail, JobsBody, pairExtension, PortalBody, syncConnections, syncJobs, syncPortal, TrackBody, trackJob, unauthorized,
+  ApplyKitBody, applyKitForPage, searchPages, ConnectionsBody, extensionUser, JobDetailBody, jobsMissingDetails, syncJobDetail, JobsBody, pairExtension, PortalBody, syncConnections, syncJobs, syncPortal, TrackBody, trackJob, unauthorized,
 } from "@/server/extension";
 
 export const maxDuration = 120;
@@ -26,7 +26,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ act
     if (action === "track") return NextResponse.json(await trackJob(auth.db, auth.userId, TrackBody.parse(json)));
     if (action === "portal") return NextResponse.json(await syncPortal(auth.db, auth.userId, PortalBody.parse(json)));
     if (action === "job-detail") return NextResponse.json(await syncJobDetail(auth.db, auth.userId, JobDetailBody.parse(json)));
-    if (action === "jobs") return NextResponse.json(await syncJobs(auth.db, auth.userId, JobsBody.parse(json)));
+    if (action === "jobs") return NextResponse.json(await syncJobs(auth.db, auth.userId, JobsBody.parse(json), { score: true }));
+    if (action === "apply-kit") return NextResponse.json(await applyKitForPage(auth.db, auth.userId, ApplyKitBody.parse(json)));
+    if (action === "search-pages") return NextResponse.json(await searchPages(auth.db, auth.userId));
     if (action === "connections") return NextResponse.json(await syncConnections(auth.db, auth.userId, ConnectionsBody.parse(json)));
   } catch (e) {
     if (e instanceof z.ZodError) return NextResponse.json({ error: e.issues[0]?.message ?? "Invalid data" }, { status: 400 });

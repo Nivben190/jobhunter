@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { refreshFeedAction } from "@/app/(app)/actions";
+import { isCareersBoard } from "@/domain/sources";
 import { Spinner } from "./action-button";
 import { IconJobs, IconSearch, IconX } from "./icons";
 import { JobCard, type JobCardData } from "./job-card";
@@ -13,7 +14,6 @@ export type ExplorerJob = JobCardData & { postedAt: string | null; applicants: n
 type Filters = { q: string; posted: string; min: number; skills: string[]; workplace: string; source: string; maxApplicants: number; sort: string };
 const DEFAULTS: Filters = { q: "", posted: "any", min: 0, skills: [], workplace: "any", source: "any", maxApplicants: 0, sort: "match" };
 const KEY = "jobs-filters-v1";
-const DIRECT = new Set(["greenhouse", "lever", "ashby", "comeet"]);
 
 const POSTED: [string, string][] = [["any", "Any time"], ["1", "Past 24h"], ["3", "Past 3 days"], ["7", "Past week"], ["30", "Past month"]];
 
@@ -47,7 +47,7 @@ export function JobsExplorer({ jobs, highlight }: { jobs: ExplorerJob[]; highlig
       if (f.skills.length && !f.skills.every((s) => j.skills.includes(s))) return false;
       if (f.workplace !== "any" && j.workplace !== f.workplace) return false;
       if (f.source === "linkedin" && j.source !== "linkedin") return false;
-      if (f.source === "careers" && !DIRECT.has(j.source ?? "")) return false;
+      if (f.source === "careers" && !isCareersBoard(j.source)) return false;
       if (f.source === "email" && j.source !== "email") return false;
       if (f.maxApplicants && (j.applicants == null || j.applicants > f.maxApplicants)) return false;
       return true;

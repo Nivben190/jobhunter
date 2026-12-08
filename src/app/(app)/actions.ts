@@ -11,7 +11,9 @@ import { createInvite, destroySession, issueToken, requireAdmin, requireUser } f
 import { detectBoard, guessBoard, syncWatchedCompany } from "@/server/boards";
 import { disconnectGmail, runBackfill, syncNewMail } from "@/server/gmail";
 import { generatePrepSheet, scheduleInterview } from "@/server/prep";
-import { scorePendingJobs } from "@/server/scoring";
+import { getApplyKit } from "@/server/apply-kit";
+import { alertHotMatches, scorePendingJobs } from "@/server/scoring";
+import type { ApplicantInfo, ApplyKit } from "@/db/schema";
 import {
   createApplication, findOrCreateCompany, resolveReview, setStage, undoActivity, upsertJob,
 } from "@/server/tracking";
@@ -45,6 +47,16 @@ export async function dismissJobAction(jobId: string) {
   const { user, db } = await ctx();
   await db.update(schema.jobs).set({ dismissedAt: new Date(), savedAt: null }).where(and(eq(schema.jobs.id, jobId), eq(schema.jobs.userId, user.id)));
   refresh();
+}
+
+/** Apply Kit for one Job (cached per Search Profile version; `refresh` rewrites it). */
+export async function applyKitAction(jobId: string, refresh = false): Promise<{ kit?: ApplyKit; error?: string }> {
+  const { user, db } = await ctx();
+  try {
+    return { kit: await getApplyKit(db, user.id, jobId, { refresh }) };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "Couldn't write the Apply Kit" };
+  }
 }
 
 export async function addApplicationAction(_: State, form: FormData): Promise<State> {
@@ -189,7 +201,13 @@ export async function saveProfileAction(_: State, form: FormData): Promise<State
     cvFileName = file.name;
     if (!cvText?.trim()) return { error: "Couldn't read text from that file. Try a text-based PDF or .txt" };
   }
+  const text = (k: string) => String(form.get(k) ?? "").trim();
+  const applicant: ApplicantInfo = Object.fromEntries(
+    (["firstName", "lastName", "email", "phone", "city", "linkedin", "github", "website"] as const).map((k) => [k, text(`applicant.${k}`)]).filter(([, v]) => v),
+  );
+  const searchUrls = String(form.get("searchUrls") ?? "").split(/\s+/).map((u) => u.trim()).filter((u) => /^https:\/\/(www\.linkedin\.com\/jobs\/|my\.greenhouse\.io\/jobs)/.test(u)).slice(0, 8);
   const values = {
+    applicant, searchUrls,
     targetTitles: list(form.get("targetTitles")), locations: list(form.get("locations")), remoteOk: form.get("remoteOk") === "on",
     seniority: String(form.get("seniority") ?? "").trim() || null, mustHaves: list(form.get("mustHaves")), dealBreakers: list(form.get("dealBreakers")),
     ...(cvText !== undefined ? { cvText, cvFileName } : {}),
@@ -216,7 +234,7 @@ export async function addWatchedAction(_: State, form: FormData): Promise<State>
   const name = String(form.get("name") ?? "").trim();
   if (!input && !name) return { error: "Enter a careers page URL or company name" };
   const found = (input ? await detectBoard(input) : null) ?? (name || input ? await guessBoard(name || input) : null);
-  if (!found) return { error: "Couldn't find a Greenhouse, Lever, Ashby or Comeet board there. Paste the company's careers page URL." };
+  if (!found) return { error: "Couldn't find a Greenhouse, Lever, Ashby, Comeet, Workable, SmartRecruiters or Recruitee board there. Paste the company's careers page URL." };
   const company = await findOrCreateCompany(db, user.id, name || found.token);
   const [w] = await db.insert(schema.watchedCompanies).values({ userId: user.id, companyId: company.id, board: found.board, boardToken: found.token, careersUrl: input.startsWith("http") ? input : null })
     .onConflictDoNothing().returning();
@@ -296,6 +314,7 @@ export async function saveAlertPrefsAction(_: State, form: FormData): Promise<St
   await db.update(schema.users).set({
     alertPrefs: prefs, quietStartHour: hour("quietStart"), quietEndHour: hour("quietEnd"),
     ghostedDays: Math.max(3, Number(form.get("ghostedDays")) || 21), nudgeDays: Math.max(2, Number(form.get("nudgeDays")) || 10),
+    hotScore: Math.max(50, Math.min(100, Number(form.get("hotScore")) || 85)), weeklyGoal: Math.max(1, Math.min(100, Number(form.get("weeklyGoal")) || 10)),
     timezone: String(form.get("timezone") || user.timezone),
   }).where(eq(schema.users.id, user.id));
   refresh();
@@ -407,10 +426,12 @@ export async function refreshFeedAction(): Promise<{ ok?: string; error?: string
   }
   try { mail = await syncNewMail(db, user.id); } catch { /* Gmail not connected or expired — shown in Settings */ }
   try { scored = (await scorePendingJobs(db, user.id, 1)).scored; } catch { /* AI busy — next run */ }
+  const hot = await alertHotMatches(db, user.id);
   refresh();
   const parts = [`${watched.length} careers board${watched.length === 1 ? "" : "s"} checked`, `${newJobs} new job${newJobs === 1 ? "" : "s"}`];
   if (closed) parts.push(`${closed} closed removed`);
   if (mail) parts.push(`${mail} new email${mail === 1 ? "" : "s"}`);
   if (scored) parts.push(`${scored} scored`);
+  if (hot) parts.push(`${hot} hot match${hot === 1 ? "" : "es"}`);
   return { ok: parts.join(" · ") };
 }

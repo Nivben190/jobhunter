@@ -73,7 +73,13 @@ export default async function TodayPage() {
 
       <div className="grid animate-in grid-cols-2 gap-3 lg:grid-cols-4">
         <Kpi accent label="Active applications" value={active} hint={`${apps.length} tracked in total`} />
-        <Kpi label="Applied this week" value={weekApplied} hint="keep the momentum" />
+        <Kpi label="Applied this week" value={<>{weekApplied}<span className="text-base font-normal text-zinc-400"> / {user.weeklyGoal}</span></>}
+          hint={<>
+            <span className="mb-1 mt-1.5 block h-1.5 overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800">
+              <span className="block h-full rounded-full bg-linear-to-r from-accent-500 to-violet-500" style={{ width: `${Math.min(100, (weekApplied / user.weeklyGoal) * 100)}%` }} />
+            </span>
+            {weekApplied >= user.weeklyGoal ? "Weekly goal reached 🎉" : `${user.weeklyGoal - weekApplied} to go this week`}
+          </>} />
         <Kpi label="Viewed this week" value={viewed} hint="employers looking at you" />
         <Kpi label="Interviewing" value={interviewing} hint={interviewing ? "prep sheets ready to generate" : "next step to unlock"} />
       </div>

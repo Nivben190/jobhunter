@@ -2,8 +2,10 @@
 
 import { useState, useTransition } from "react";
 import { dismissJobAction, markAppliedAction, saveJobAction } from "@/app/(app)/actions";
+import { isCareersBoard } from "@/domain/sources";
 import { Spinner } from "./action-button";
-import { IconBookmark, IconExternal, IconUsers, IconX } from "./icons";
+import { ApplyKitDialog } from "./apply-kit";
+import { IconBookmark, IconExternal, IconSpark, IconUsers, IconX } from "./icons";
 import { ScoreBadge, timeAgo } from "./stage";
 import { useToast } from "./toast";
 import { Avatar } from "./ui";
@@ -14,13 +16,13 @@ export type JobCardData = {
   postedAt?: Date | string | null; applicants?: number | null; workplace?: string | null; skills?: string[];
 };
 
-const DIRECT = new Set(["greenhouse", "lever", "ashby", "comeet"]);
 
 /** "Apply ↗" opens the job's own page; on return we ask once and track it (ADR 0001: never auto-submit). */
 export function JobCard({ job, highlight = false }: { job: JobCardData; highlight?: boolean }) {
   const [asking, setAsking] = useState(false);
   const [gone, setGone] = useState(false);
   const [saved, setSaved] = useState(!!job.savedAt);
+  const [kitOpen, setKitOpen] = useState(false);
   const [pending, start] = useTransition();
   const toast = useToast();
   if (gone) return null;
@@ -58,7 +60,7 @@ export function JobCard({ job, highlight = false }: { job: JobCardData; highligh
           </span>
         )}
         {job.recentlyRejected && <span className="rounded-full bg-rose-50 px-2 py-0.5 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300">Rejected you recently</span>}
-        {job.source && <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-zinc-600 capitalize dark:bg-zinc-800 dark:text-zinc-400">{DIRECT.has(job.source) ? "Careers page" : job.source}</span>}
+        {job.source && <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-zinc-600 capitalize dark:bg-zinc-800 dark:text-zinc-400">{isCareersBoard(job.source) ? "Careers page" : job.source}</span>}
         {job.postedAt
           ? <span className="ml-auto text-zinc-500" title={`Found ${timeAgo(job.firstSeenAt)}`}>Posted {timeAgo(job.postedAt)}</span>
           : <span className="ml-auto text-zinc-400" title="Posting date unknown until you open the job on LinkedIn">found {timeAgo(job.firstSeenAt)}</span>}
@@ -75,6 +77,9 @@ export function JobCard({ job, highlight = false }: { job: JobCardData; highligh
       ) : (
         <div className="mt-auto flex gap-2">
           <button className="btn-primary btn-sm flex-1" onClick={apply}>Apply <IconExternal className="h-3.5 w-3.5" /></button>
+          <button className="btn-secondary btn-sm" onClick={() => setKitOpen(true)} title="Tailored cover letter, pitch and answers for this job">
+            <IconSpark className="h-3.5 w-3.5 text-accent-500" />Kit
+          </button>
           <button className={`btn-secondary btn-sm ${saved ? "!border-accent-300 !text-accent-700 dark:!text-accent-300" : ""}`} disabled={pending} title={saved ? "Unsave" : "Save"}
             onClick={() => start(async () => { await saveJobAction(job.id, !saved); setSaved(!saved); toast({ title: saved ? "Removed from Saved" : "Saved for later", tone: "success" }); })}>
             <IconBookmark className={`h-3.5 w-3.5 ${saved ? "fill-current" : ""}`} />{saved ? "Saved" : "Save"}
@@ -85,6 +90,7 @@ export function JobCard({ job, highlight = false }: { job: JobCardData; highligh
           </button>
         </div>
       )}
+      {kitOpen && <ApplyKitDialog jobId={job.id} title={job.title} company={job.company} onClose={() => setKitOpen(false)} />}
     </div>
   );
 }

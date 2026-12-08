@@ -75,6 +75,25 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="remoteOk" defaultChecked={profile?.remoteOk ?? true} /> Remote is OK</label>
           <Field label="Must-haves" name="mustHaves" defaultValue={profile?.mustHaves.join(", ")} placeholder="C#, Java, Node.js" />
           <Field label="Deal-breakers" name="dealBreakers" defaultValue={profile?.dealBreakers.join(", ")} placeholder="gambling, on-site 5 days" />
+          <details className="rounded-xl border border-zinc-200 p-4 dark:border-zinc-800" open={!profile?.applicant?.phone}>
+            <summary className="cursor-pointer text-sm font-medium">Application details <span className="muted font-normal">— what the extension's “Fill” types into application forms</span></summary>
+            <div className="mt-4 grid gap-4 sm:grid-cols-2">
+              <Field label="First name" name="applicant.firstName" defaultValue={profile?.applicant?.firstName ?? user.name.split(" ")[0]} />
+              <Field label="Last name" name="applicant.lastName" defaultValue={profile?.applicant?.lastName ?? user.name.split(" ").slice(1).join(" ")} />
+              <Field label="Email for applications" name="applicant.email" type="email" defaultValue={profile?.applicant?.email ?? user.email} />
+              <Field label="Phone" name="applicant.phone" type="tel" defaultValue={profile?.applicant?.phone ?? ""} placeholder="+972 50 000 0000" />
+              <Field label="City" name="applicant.city" defaultValue={profile?.applicant?.city ?? ""} placeholder="Tel Aviv" />
+              <Field label="LinkedIn URL" name="applicant.linkedin" defaultValue={profile?.applicant?.linkedin ?? ""} placeholder="https://www.linkedin.com/in/you" />
+              <Field label="GitHub URL" name="applicant.github" defaultValue={profile?.applicant?.github ?? ""} />
+              <Field label="Website / portfolio" name="applicant.website" defaultValue={profile?.applicant?.website ?? ""} />
+            </div>
+          </details>
+          <label className="block">
+            <span className="label">Job searches the extension reads every 3 hours (one URL per line)</span>
+            <textarea name="searchUrls" rows={3} className="input font-mono text-xs" defaultValue={profile?.searchUrls?.join("\n") ?? ""}
+              placeholder={"https://www.linkedin.com/jobs/search/?keywords=backend%20engineer&location=Israel&f_TPR=r86400\nhttps://my.greenhouse.io/jobs/search?query=full%20stack&location=Israel"} />
+            <span className="muted mt-1 block text-xs">LinkedIn or MyGreenhouse search pages. Leave empty to search LinkedIn for your target titles, posted in the last 24h.</span>
+          </label>
           <Submit className="btn-primary">Save profile</Submit>
         </ActionForm>
       </Card>
@@ -140,7 +159,11 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             <Field label="Ghosted after (days)" name="ghostedDays" type="number" min={3} defaultValue={user.ghostedDays} />
             <Field label="Nudge after (days)" name="nudgeDays" type="number" min={2} defaultValue={user.nudgeDays} />
           </div>
-          <Field label="Time zone" name="timezone" defaultValue={user.timezone} />
+          <div className="grid gap-4 sm:grid-cols-3">
+            <Field label="Hot match from score" name="hotScore" type="number" min={50} max={100} defaultValue={user.hotScore} hint="Any Source; each job alerts once" />
+            <Field label="Weekly application goal" name="weeklyGoal" type="number" min={1} max={100} defaultValue={user.weeklyGoal} />
+            <Field label="Time zone" name="timezone" defaultValue={user.timezone} />
+          </div>
           <Submit className="btn-primary">Save alerts</Submit>
         </ActionForm>
       </Card>

@@ -3,12 +3,18 @@ import { z } from "zod";
 import type { Db } from "@/db";
 import { schema } from "@/db";
 import { aiConfigured, aiJson, AiUnavailable, type JsonSchema } from "./ai";
+import { notify } from "./alerts";
 
 const { jobs, companies, applications, searchProfiles, contacts } = schema;
 
 export const PICKS_COUNT = 10;
 export const PICKS_MIN_SCORE = 60;
-export const HOT_JOB_SCORE = 90;
+/** Default Hot Match threshold (each User can change theirs: users.hotScore). */
+export const HOT_JOB_SCORE = 85;
+/** Only Jobs first seen this recently (and not posted long ago) can alert: old backlog never interrupts. */
+const HOT_FRESH_MS = 3 * 86400_000;
+const HOT_MAX_POSTED_AGE_MS = 14 * 86400_000;
+const HOT_INDIVIDUAL = 3;
 const BATCH = 8;
 
 export async function getProfile(db: Db, userId: string) {
@@ -123,4 +129,48 @@ export async function annotateJobs<T extends { companyId: string }>(db: Db, user
     recentlyRejected: rejected.some((x) => x.companyId === r.companyId),
     contactCount: people.filter((p) => p.companyId === r.companyId).length,
   }));
+}
+
+/**
+ * Hot Match Alerts, from every Source (LinkedIn, MyGreenhouse, careers boards, alert emails):
+ * each fresh Job scoring at or above the User's threshold alerts exactly once.
+ * The best few alert individually; the rest arrive as one summary so a big sync never floods.
+ */
+export async function alertHotMatches(db: Db, userId: string): Promise<number> {
+  const [user] = await db.select().from(schema.users).where(eq(schema.users.id, userId));
+  if (!user) return 0;
+  const applied = db.select({ id: applications.jobId }).from(applications).where(eq(applications.userId, userId));
+  const now = Date.now();
+  const hot = await db
+    .select({ id: jobs.id, title: jobs.title, score: jobs.matchScore, reason: jobs.matchReason, company: companies.name, applicants: jobs.applicants, postedAt: jobs.postedAt })
+    .from(jobs).innerJoin(companies, eq(companies.id, jobs.companyId))
+    .where(and(
+      eq(jobs.userId, userId), isNull(jobs.alertedAt), isNull(jobs.dismissedAt), isNull(jobs.closedAt), notInArray(jobs.id, applied),
+      gte(jobs.matchScore, user.hotScore), gte(jobs.firstSeenAt, new Date(now - HOT_FRESH_MS)),
+      or(isNull(jobs.postedAt), gte(jobs.postedAt, new Date(now - HOT_MAX_POSTED_AGE_MS))),
+    ))
+    .orderBy(desc(jobs.matchScore));
+  if (!hot.length) return 0;
+  await db.update(jobs).set({ alertedAt: new Date() }).where(inArray(jobs.id, hot.map((h) => h.id)));
+  if (user.huntPaused) return 0;
+  for (const h of hot.slice(0, HOT_INDIVIDUAL)) {
+    const early = h.applicants != null && h.applicants < 25 ? ` · early: ${h.applicants} applicant${h.applicants === 1 ? "" : "s"}` : "";
+    await notify(db, userId, { kind: "hot_job", title: `${h.score} match: ${h.company} · ${h.title}`, body: `${h.reason ?? ""}${early}`.trim(), url: `/jobs?open=${h.id}` });
+  }
+  const rest = hot.slice(HOT_INDIVIDUAL);
+  if (rest.length) {
+    await notify(db, userId, {
+      kind: "hot_job", title: `${rest.length} more hot match${rest.length === 1 ? "" : "es"}`,
+      body: rest.slice(0, 5).map((h) => `${h.score} · ${h.company} — ${h.title}`).join("\n"), url: "/jobs",
+    });
+  }
+  return hot.length;
+}
+
+/** Right after a sync brings new Jobs: score one batch now and alert, instead of waiting for the next scheduled run. */
+export async function scoreAndAlert(db: Db, userId: string, budgetMs = 40_000) {
+  let scored = 0;
+  try { scored = (await scorePendingJobs(db, userId, 2, Date.now() + budgetMs)).scored; } catch (e) { console.error("[score]", e); }
+  const alerted = await alertHotMatches(db, userId);
+  return { scored, alerted };
 }

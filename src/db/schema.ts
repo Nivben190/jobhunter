@@ -1,6 +1,7 @@
 import {
   pgTable, text, timestamp, boolean, integer, jsonb, uniqueIndex, index, primaryKey,
 } from "drizzle-orm/pg-core";
+import { BOARDS, type BoardKind } from "../domain/sources";
 
 const id = () => text("id").primaryKey().$defaultFn(() => crypto.randomUUID());
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
@@ -25,6 +26,10 @@ export const users = pgTable("users", {
   quietEndHour: integer("quiet_end_hour"),
   /** Per alert-kind channel toggles, e.g. { interview: { telegram: true, push: true } } */
   alertPrefs: jsonb("alert_prefs").$type<AlertPrefs>().notNull().default({}),
+  /** A newly scored Job from any Source at or above this Match Score sends a Hot Match Alert. */
+  hotScore: integer("hot_score").notNull().default(85),
+  /** Applications per week the User aims for (shown on Today). */
+  weeklyGoal: integer("weekly_goal").notNull().default(10),
   createdAt: createdAt(),
 });
 
@@ -86,7 +91,8 @@ export const companies = pgTable("companies", {
   createdAt: createdAt(),
 }, (t) => [uniqueIndex("companies_user_name_uq").on(t.userId, t.normalizedName)]);
 
-export const SOURCES = ["email", "linkedin", "greenhouse", "lever", "ashby", "comeet", "extension", "manual"] as const;
+export { BOARDS, type BoardKind } from "../domain/sources";
+export const SOURCES = ["email", "linkedin", ...BOARDS, "extension", "manual"] as const;
 export type Source = (typeof SOURCES)[number];
 
 export const jobs = pgTable("jobs", {
@@ -111,7 +117,21 @@ export const jobs = pgTable("jobs", {
   closedAt: timestamp("closed_at", { withTimezone: true }),
   /** "On-site" | "Hybrid" | "Remote" when known */
   workplace: text("workplace"),
+  /** When a Hot Match Alert went out for this Job (each Job alerts at most once). */
+  alertedAt: timestamp("alerted_at", { withTimezone: true }),
+  /** AI-written Apply Kit: cover letter, pitch and answers tailored to this Job. */
+  applyKit: jsonb("apply_kit").$type<ApplyKit>(),
 }, (t) => [uniqueIndex("jobs_user_dedupe_uq").on(t.userId, t.dedupeKey), index("jobs_user_seen_idx").on(t.userId, t.firstSeenAt)]);
+
+export type ApplyKit = {
+  coverLetter: string;
+  pitch: string;
+  fitBullets: string[];
+  gaps: string[];
+  answers: { question: string; answer: string }[];
+  profileVersion: number;
+  createdAt: string;
+};
 
 export const jobSources = pgTable("job_sources", {
   id: id(),
@@ -248,14 +268,20 @@ export const searchProfiles = pgTable("search_profiles", {
   mustHaves: jsonb("must_haves").$type<string[]>().notNull().default([]),
   dealBreakers: jsonb("deal_breakers").$type<string[]>().notNull().default([]),
   version: integer("version").notNull().default(1),
+  /** Contact details the extension fills into application forms (never submitted by it). */
+  applicant: jsonb("applicant").$type<ApplicantInfo>().notNull().default({}),
+  /** Job-search pages (LinkedIn / MyGreenhouse URLs) the extension reads every few hours. Empty = built from target titles. */
+  searchUrls: jsonb("search_urls").$type<string[]>().notNull().default([]),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+export type ApplicantInfo = Partial<Record<"firstName" | "lastName" | "email" | "phone" | "city" | "linkedin" | "github" | "website", string>>;
 
 export const watchedCompanies = pgTable("watched_companies", {
   id: id(),
   userId: userId(),
   companyId: text("company_id").notNull().references(() => companies.id, { onDelete: "cascade" }),
-  board: text("board").$type<"greenhouse" | "lever" | "ashby" | "comeet">().notNull(),
+  board: text("board").$type<BoardKind>().notNull(),
   /** Board identifier: greenhouse/lever/ashby slug, or "uid:token" for Comeet */
   boardToken: text("board_token").notNull(),
   careersUrl: text("careers_url"),

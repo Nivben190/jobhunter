@@ -3,9 +3,11 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import type { Db } from "@/db";
 import { getDb, schema } from "@/db";
-import { SIGNAL_KINDS, type Source } from "@/db/schema";
+import { BOARDS, SIGNAL_KINDS, type Source } from "@/db/schema";
 import { randomToken, sha256 } from "@/lib/crypto";
+import { applicantFor, getApplyKit } from "./apply-kit";
 import { consumeToken } from "./auth";
+import { getProfile, scoreAndAlert } from "./scoring";
 import { createApplication, findOrCreateCompany, recordSignal, upsertJob } from "./tracking";
 
 /** API for the read-only Chrome extension (ADR 0001). Auth: "Authorization: Bearer <extension token>". */
@@ -33,14 +35,21 @@ export const unauthorized = () => NextResponse.json({ error: "Not paired" }, { s
 
 export const TrackBody = z.object({
   companyName: z.string().min(1), title: z.string().min(1), location: z.string().nullish(), url: z.string().nullish(),
-  description: z.string().nullish(), source: z.enum(["linkedin", "greenhouse", "lever", "ashby", "comeet", "extension"]).default("extension"),
+  description: z.string().nullish(), source: z.enum(["linkedin", ...BOARDS, "extension"]).default("extension"),
   externalId: z.string().nullish(), applied: z.boolean().default(false),
+  /** true = the extension saw the User submit this application form (logged in Activity, undoable) */
+  detected: z.boolean().default(false),
 });
 
-export async function trackJob(db: Db, userId: string, b: z.infer<typeof TrackBody>) {
-  const { job, created } = await upsertJob(db, userId, { ...b, description: b.description?.slice(0, 20000) ?? null });
+export async function trackJob(db: Db, userId: string, b: z.input<typeof TrackBody>) {
+  const { job, created } = await upsertJob(db, userId, { ...b, source: b.source ?? "extension", description: b.description?.slice(0, 20000) ?? null });
   let applicationId: string | null = null;
-  if (b.applied) applicationId = (await createApplication(db, userId, job.id, { source: b.source as Source, auto: false })).application.id;
+  if (b.applied) {
+    const source = (b.source ?? "extension") as Source;
+    applicationId = (await createApplication(db, userId, job.id, b.detected
+      ? { source, auto: true, reason: "the application form you submitted" }
+      : { source, auto: false })).application.id;
+  }
   else if (!job.savedAt) await db.update(schema.jobs).set({ savedAt: new Date() }).where(eq(schema.jobs.id, job.id));
   return { jobId: job.id, created, applicationId };
 }
@@ -88,7 +97,7 @@ export const JobsBody = z.object({
 });
 
 /** Jobs seen in lists (LinkedIn recommendations, MyGreenhouse searches) → Jobs, never Applications; they get Match Scores and compete for Daily Picks. */
-export async function syncJobs(db: Db, userId: string, b: z.input<typeof JobsBody>) {
+export async function syncJobs(db: Db, userId: string, b: z.input<typeof JobsBody>, opts: { score?: boolean } = {}) {
   let added = 0;
   for (const j of b.items) {
     const { created } = await upsertJob(db, userId, {
@@ -97,7 +106,9 @@ export async function syncJobs(db: Db, userId: string, b: z.input<typeof JobsBod
     });
     if (created) added++;
   }
-  return { added };
+  // New Jobs get a Match Score (and a Hot Match Alert) now rather than at the next scheduled run.
+  const hot = added && opts.score ? (await scoreAndAlert(db, userId)).alerted : 0;
+  return { added, hot };
 }
 
 export const JobDetailBody = z.object({
@@ -154,4 +165,36 @@ export async function syncConnections(db: Db, userId: string, b: z.infer<typeof 
     added++;
   }
   return { added };
+}
+
+export const ApplyKitBody = z.object({
+  companyName: z.string().min(1).max(120), title: z.string().min(1).max(200), url: z.string().nullish(),
+  description: z.string().max(30000).nullish(), source: z.enum(["linkedin", ...BOARDS, "extension"]).default("extension"),
+  externalId: z.string().nullish(),
+});
+
+/**
+ * The User clicked "Fill" on an application form: make sure the Job is on the dashboard, then return their contact
+ * details and this Job's Apply Kit. The extension types them in; the User reviews and submits (ADR 0001).
+ */
+export async function applyKitForPage(db: Db, userId: string, b: z.infer<typeof ApplyKitBody>) {
+  const { job } = await upsertJob(db, userId, { ...b, description: b.description ?? null, url: b.url ?? null });
+  const applicant = await applicantFor(db, userId);
+  let kit = null, kitError: string | null = null;
+  try { kit = await getApplyKit(db, userId, job.id); } catch (e) { kitError = e instanceof Error ? e.message : "Apply Kit unavailable"; }
+  return { jobId: job.id, applicant, kit, kitError };
+}
+
+/**
+ * Job-search pages the extension reads every few hours: the User's own saved URLs, or, if none,
+ * LinkedIn searches for their target titles posted in the last 24h, newest first.
+ */
+export async function searchPages(db: Db, userId: string) {
+  const p = await getProfile(db, userId);
+  if (!p) return { urls: [] as string[] };
+  if (p.searchUrls.length) return { urls: p.searchUrls.slice(0, 8) };
+  const where = p.locations[0] || "Israel";
+  const urls = p.targetTitles.slice(0, 4).map((t) =>
+    `https://www.linkedin.com/jobs/search/?keywords=${encodeURIComponent(t)}&location=${encodeURIComponent(where)}&f_TPR=r86400&sortBy=DD`);
+  return { urls };
 }
