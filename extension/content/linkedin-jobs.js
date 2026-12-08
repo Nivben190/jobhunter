@@ -5,7 +5,7 @@
   if (location.pathname !== "/jobs/") return;
   const ok = await JH.waitFor(() => document.querySelector('main a[href*="currentJobId="], main a[href*="/jobs/view/"]'), 15000);
   if (!ok) return JH.send({ type: "jobs", items: [] });
-  await JH.scrollToBottom(5); // "More jobs for you" loads as you scroll
+  await JH.scrollToBottom(15); // "More jobs for you" loads as you scroll (stops early when the list ends)
 
   const byId = new Map();
   for (const a of document.querySelectorAll('main a[href*="currentJobId="], main a[href*="/jobs/view/"]')) {

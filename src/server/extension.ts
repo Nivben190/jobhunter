@@ -78,19 +78,22 @@ export async function syncPortal(db: Db, userId: string, b: z.infer<typeof Porta
 const isoDate = (s: string | null | undefined) => { const d = s ? new Date(s) : null; return d && !Number.isNaN(d.getTime()) ? d : null; };
 
 export const JobsBody = z.object({
+  /** linkedin = recommended jobs on linkedin.com/jobs; greenhouse = the User's own MyGreenhouse job search */
+  source: z.enum(["linkedin", "greenhouse"]).default("linkedin"),
   items: z.array(z.object({
     companyName: z.string().min(1).max(120), title: z.string().min(1).max(200), location: z.string().nullish(),
     url: z.string().nullish(), externalId: z.string().nullish(), postedAt: z.string().nullish(), closed: z.boolean().optional(),
+    workplace: z.string().max(20).nullish(),
   })).max(300),
 });
 
-/** LinkedIn recommended jobs → Jobs (never Applications); they get Match Scores and compete for Daily Picks. */
-export async function syncJobs(db: Db, userId: string, b: z.infer<typeof JobsBody>) {
+/** Jobs seen in lists (LinkedIn recommendations, MyGreenhouse searches) → Jobs, never Applications; they get Match Scores and compete for Daily Picks. */
+export async function syncJobs(db: Db, userId: string, b: z.input<typeof JobsBody>) {
   let added = 0;
   for (const j of b.items) {
     const { created } = await upsertJob(db, userId, {
-      companyName: j.companyName, title: j.title, location: j.location ?? null, url: j.url ?? null, source: "linkedin",
-      externalId: j.externalId ?? null, postedAt: isoDate(j.postedAt), closed: j.closed,
+      companyName: j.companyName, title: j.title, location: j.location ?? null, url: j.url ?? null, source: b.source ?? "linkedin",
+      externalId: j.externalId ?? null, postedAt: isoDate(j.postedAt), closed: j.closed, workplace: j.workplace ?? null,
     });
     if (created) added++;
   }

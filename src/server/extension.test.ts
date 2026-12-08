@@ -104,6 +104,21 @@ describe("extension API", () => {
     expect(items.map((i) => i.externalId)).not.toContain("4400000001");
   });
 
+  it("MyGreenhouse search results become Jobs from the Greenhouse source, with workplace and posting date", async () => {
+    const { syncJobs } = await import("./extension");
+    const postedAt = new Date(Date.now() - 30 * 86400_000).toISOString();
+    const r = await syncJobs(db, userId, { source: "greenhouse", items: [{
+      companyName: "Hello Heart", title: "Senior Full-Stack Engineer", location: "Tel Aviv, TA", workplace: "Hybrid",
+      url: "https://job-boards.greenhouse.io/helloheart/jobs/8974249002", externalId: "8974249002", postedAt,
+    }] });
+    expect(r.added).toBe(1);
+    const [j] = await db.select().from(schema.jobs).where(eq(schema.jobs.url, "https://job-boards.greenhouse.io/helloheart/jobs/8974249002"));
+    expect(j.workplace).toBe("Hybrid");
+    expect(j.postedAt?.toISOString()).toBe(postedAt);
+    const [src] = await db.select().from(schema.jobSources).where(eq(schema.jobSources.jobId, j.id));
+    expect(src.source).toBe("greenhouse");
+  });
+
   it("LinkedIn connections become Contacts that light up 'You know N people here'", async () => {
     await syncConnections(db, userId, { items: [
       { name: "Dana Levi", title: "Engineering Manager", company: "Wix", linkedinUrl: "https://www.linkedin.com/in/dana" },

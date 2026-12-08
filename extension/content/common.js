@@ -54,11 +54,22 @@ window.JH = {
     return new Promise((resolve) => chrome.runtime.sendMessage(message, resolve));
   },
 
-  async scrollToBottom(times = 6) {
-    for (let i = 0; i < times; i++) {
-      window.scrollTo(0, document.body.scrollHeight);
-      await JH.sleep(1200);
+  /**
+   * Scroll to the end so lazy lists load. LinkedIn (2026-12) scrolls inside a panel, not the window,
+   * so every scrollable container is scrolled too. Stops early once nothing new loads.
+   */
+  async scrollToBottom(times = 6, area = "main") {
+    const scrollers = () => [document.scrollingElement, ...document.querySelectorAll(`${area}, ${area} *`)]
+      .filter((e) => e && e.scrollHeight > e.clientHeight + 50 && (e === document.scrollingElement || /auto|scroll/.test(getComputedStyle(e).overflowY)));
+    let lastSize = -1, still = 0;
+    for (let i = 0; i < times && still < 2; i++) {
+      const list = scrollers();
+      for (const e of list) e.scrollTop = e.scrollHeight;
+      await JH.sleep(1500);
+      const size = list.reduce((s, e) => s + e.scrollHeight, 0) + document.querySelectorAll("a").length;
+      still = size === lastSize ? still + 1 : 0;
+      lastSize = size;
     }
-    window.scrollTo(0, 0);
+    for (const e of scrollers()) e.scrollTop = 0;
   },
 };

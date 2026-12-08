@@ -55,8 +55,8 @@ async function syncAll({ includeConnections = false } = {}) {
 }
 
 // ---------- Job details: open a few known job pages a day, one at a time, so cards get "Posted X" ----------
-const DETAIL_DAILY_CAP = 25;
-const DETAIL_EVERY_MIN = 0.75; // one page per ~45s
+const DETAIL_DAILY_CAP = 100;
+const DETAIL_EVERY_MIN = 0.5; // one page per 30s (Chrome's shortest alarm)
 const DETAIL_RETRY_MS = 7 * 86400_000; // a page we already tried isn't opened again for a week
 
 async function queueMissingDetails() {
@@ -70,7 +70,7 @@ async function queueMissingDetails() {
   await chrome.storage.local.set({ detailQueue: queue, detailTried });
   if (queue.length) {
     chrome.alarms.create("job-details", { periodInMinutes: DETAIL_EVERY_MIN, delayInMinutes: DETAIL_EVERY_MIN });
-    await log(`job details: ${queue.length} job page(s) to read, one every ~45s (max ${DETAIL_DAILY_CAP}/day)`);
+    await log(`job details: ${queue.length} job page(s) to read, one every 30s (max ${DETAIL_DAILY_CAP}/day)`);
   }
 }
 
@@ -105,9 +105,10 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         await log(`${label}: ${msg.items.length} seen, ${r.recorded} new`);
         reply({ ok: true, ...r });
       } else if (msg.type === "jobs") {
-        if (!msg.items.length) { await log("recommended jobs: none found on page"); return reply({ ok: true }); }
-        const r = await api("jobs", { items: msg.items });
-        await log(`recommended jobs: ${msg.items.length} seen, ${r.added} new`);
+        const what = msg.source === "greenhouse" ? "MyGreenhouse search" : "recommended jobs";
+        if (!msg.items.length) { await log(`${what}: none found on page`); return reply({ ok: true }); }
+        const r = await api("jobs", { source: msg.source ?? "linkedin", items: msg.items });
+        await log(`${what}: ${msg.items.length} seen, ${r.added} new`);
         reply({ ok: true, ...r });
         await queueMissingDetails();
       } else if (msg.type === "job-detail") {

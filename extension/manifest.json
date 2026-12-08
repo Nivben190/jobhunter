@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Job Hunt Tracker",
-  "version": "1.3.0",
-  "description": "Read-only companion for your Job Hunt dashboard: syncs LinkedIn Job tracker, job notifications, recommended jobs, connections and MyGreenhouse, and tracks any job page in one click.",
+  "version": "1.4.0",
+  "description": "Read-only companion for your Job Hunt dashboard: syncs LinkedIn Job tracker, job notifications, recommended jobs, connections, MyGreenhouse applications and job searches, and tracks any job page in one click.",
   "permissions": ["storage", "alarms", "tabs", "scripting", "activeTab"],
   "host_permissions": [
     "https://www.linkedin.com/*",
@@ -20,6 +20,7 @@
     { "matches": ["http://localhost:3000/*", "https://*.vercel.app/*"], "js": ["content/app-bridge.js"], "run_at": "document_idle" },
     { "matches": ["https://www.linkedin.com/notifications/*"], "js": ["content/common.js", "content/linkedin-notifications.js"], "run_at": "document_idle" },
     { "matches": ["https://www.linkedin.com/mynetwork/invite-connect/connections/*"], "js": ["content/common.js", "content/linkedin-connections.js"], "run_at": "document_idle" },
-    { "matches": ["https://my.greenhouse.io/*"], "js": ["content/common.js", "content/mygreenhouse.js"], "run_at": "document_idle" }
+    { "matches": ["https://my.greenhouse.io/*"], "js": ["content/common.js", "content/mygreenhouse.js"], "run_at": "document_idle" },
+    { "matches": ["https://my.greenhouse.io/jobs/*"], "js": ["content/mygreenhouse-jobs.js"], "run_at": "document_idle" }
   ]
 }
